@@ -9,6 +9,7 @@ try{
  await page.screenshot({path:'/workspace/artifacts/neighborrent-desktop.png',fullPage:true});
  await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.getByRole('button',{name:'Try as renter'}).click();await page.getByRole('button',{name:'Sign out',exact:true}).waitFor();
  await page.getByRole('button',{name:/Electric pressure washer/}).click();
+ await page.locator('#booking-form').waitFor();
  const start=new Date(Date.now()+86400000).toISOString().slice(0,10),end=new Date(Date.now()+172800000).toISOString().slice(0,10);
  await page.getByLabel('Pickup date',{exact:true}).last().fill(start);await page.getByLabel('Return date',{exact:true}).last().fill(end);await page.getByLabel('Message to owner').fill('Browser test: driveway project.');await page.getByRole('button',{name:'Request to rent →'}).click();
  await page.getByRole('heading',{name:'Your rental requests',exact:true}).waitFor();await page.getByText('Browser test: driveway project.',{exact:true}).waitFor();
