@@ -9,6 +9,7 @@ import {
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { createLifecycle } from "./lifecycle.js";
 
 export const categories = [
   "Cleaning",
@@ -54,24 +55,7 @@ function validDate(value) {
     new Date(value).toISOString().slice(0, 10) === value
   );
 }
-function listingFields(b) {
-  const title = text(b.title, "Title", 100),
-    category = text(b.category, "Category", 60),
-    area = text(b.area, "Area", 80),
-    description = text(b.description, "Description", 2000),
-    price = Number(b.price);
-  if (!categories.includes(category)) fail("Choose a category.");
-  if (!Number.isFinite(price) || price < 1 || price > 10000)
-    fail("Daily price must be between $1 and $10,000.");
-  const from = b.available_from || "",
-    until = b.available_until || "";
-  if (
-    (from && !validDate(from)) ||
-    (until && !validDate(until)) ||
-    (from && until && until < from)
-  )
-    fail("Choose a valid availability window.");
-  const photo = b.photo || "";
+function validatePhoto(photo) {
   if (typeof photo !== "string") fail("Choose a JPEG, PNG, or WebP photo.");
   if (photo) {
     const match =
@@ -91,6 +75,27 @@ function listingFields(b) {
     if (!signatures[match[1]])
       fail("This photo does not match its image format.");
   }
+  return photo;
+}
+function listingFields(b) {
+  const title = text(b.title, "Title", 100),
+    category = text(b.category, "Category", 60),
+    area = text(b.area, "Area", 80),
+    description = text(b.description, "Description", 2000),
+    price = Number(b.price);
+  if (!categories.includes(category)) fail("Choose a category.");
+  if (!Number.isFinite(price) || price < 1 || price > 10000)
+    fail("Daily price must be between $1 and $10,000.");
+  const from = b.available_from || "",
+    until = b.available_until || "";
+  if (
+    (from && !validDate(from)) ||
+    (until && !validDate(until)) ||
+    (from && until && until < from)
+  )
+    fail("Choose a valid availability window.");
+  const photo = b.photo || "";
+  validatePhoto(photo);
   if (b.paused !== undefined && typeof b.paused !== "boolean")
     fail("Invalid listing availability.");
   return [
@@ -146,6 +151,22 @@ export function createApp(
     if (!columns.has(name))
       db.exec(`ALTER TABLE listings ADD COLUMN ${name} ${type}`);
   }
+  const commissionBps = Number(process.env.MARKETPLACE_COMMISSION_BPS ?? 1200);
+  if (
+    !Number.isInteger(commissionBps) ||
+    commissionBps < 0 ||
+    commissionBps > 10000
+  )
+    throw new Error(
+      "MARKETPLACE_COMMISSION_BPS must be an integer from 0 to 10000.",
+    );
+  const lifecycle = createLifecycle(db, {
+    fail,
+    text,
+    today,
+    validatePhoto,
+    commissionBps,
+  });
   if (
     process.env.SEED_DEMO !== "false" &&
     !db.prepare("SELECT id FROM users LIMIT 1").get()
@@ -290,7 +311,7 @@ export function createApp(
     next();
   });
   app.get("/api/me", (req, res) =>
-    res.json({ user: req.user || null, categories }),
+    res.json({ user: req.user || null, categories, commissionBps }),
   );
   app.post("/api/auth/register", (req, res) => {
     const name = text(req.body.name, "Name", 80),
@@ -331,6 +352,9 @@ export function createApp(
     res.clearCookie("session");
     res.json({ ok: true });
   });
+  const overdue = db.prepare(
+    "SELECT 1 FROM bookings WHERE listing_id=? AND stage='active' AND end<date('now')",
+  );
   const listingSelect =
     "SELECT l.*,u.name AS owner FROM listings l JOIN users u ON u.id=l.owner_id";
   app.get("/api/listings", (req, res) => {
@@ -369,7 +393,7 @@ export function createApp(
         " AND (l.available_from='' OR l.available_from<=?) AND (l.available_until='' OR l.available_until>=?)";
       args.push(start, end);
       sql +=
-        " AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.listing_id=l.id AND b.status='approved' AND b.start<=? AND b.end>=?)";
+        " AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.listing_id=l.id AND b.status='approved' AND ((b.start<=? AND b.end>=?) OR (b.stage='active' AND b.end<date('now'))))";
       args.push(end, start);
     }
     const orders = {
@@ -385,12 +409,13 @@ export function createApp(
       .prepare(listingSelect + " WHERE l.id=? AND l.archived=0")
       .get(req.params.id);
     if (!item) fail("This listing is no longer available.", 404);
+    res.set("Cache-Control", "no-store");
     const reserved = db
       .prepare(
         "SELECT start,end FROM bookings WHERE listing_id=? AND status='approved' AND end>=? ORDER BY start",
       )
       .all(item.id, today());
-    res.json({ ...item, reserved });
+    res.json({ ...item, reserved, overdue: Boolean(overdue.get(item.id)) });
   });
   app.post("/api/listings", auth, (req, res) => {
     const values = listingFields(req.body);
@@ -455,7 +480,7 @@ export function createApp(
     if (
       db
         .prepare(
-          "SELECT id FROM bookings WHERE listing_id=? AND status='approved' AND end>=?",
+          "SELECT id FROM bookings WHERE listing_id=? AND status='approved' AND (end>=? OR stage IN ('active','returned'))",
         )
         .get(item.id, today())
     )
@@ -483,7 +508,7 @@ export function createApp(
         .prepare("SELECT * FROM listings WHERE id=?")
         .get(Number(b.listingId));
     if (!listing) fail("Item not found.", 404);
-    if (unavailable(listing, b.start, b.end))
+    if (unavailable(listing, b.start, b.end) || overdue.get(listing.id))
       fail("This equipment is not available for the selected dates.", 409);
     if (listing.owner_id === req.user.id)
       fail("You cannot rent your own item.");
@@ -504,25 +529,29 @@ export function createApp(
     )
       fail("You already requested these dates.", 409);
     const message = text(b.message, "Message to owner", 1000);
+    const pricing = lifecycle.quote(days * listing.price);
     const result = db
       .prepare(
-        "INSERT INTO bookings(listing_id,renter_id,start,end,total,message) VALUES(?,?,?,?,?,?)",
+        "INSERT INTO bookings(listing_id,renter_id,start,end,total,message,quote) VALUES(?,?,?,?,?,?,?)",
       )
       .run(
         listing.id,
         req.user.id,
         b.start,
         b.end,
-        days * listing.price,
+        pricing.total,
         message,
+        JSON.stringify(pricing),
       );
     res.status(201).json({
       id: Number(result.lastInsertRowid),
       status: "pending",
-      total: days * listing.price,
+      total: pricing.total,
+      pricing,
     });
   });
-  app.get("/api/dashboard", auth, (req, res) =>
+  app.get("/api/dashboard", auth, (req, res) => {
+    res.set("Cache-Control", "no-store");
     res.json({
       listings: db
         .prepare(listingSelect + " WHERE l.owner_id=? AND l.archived=0")
@@ -537,10 +566,26 @@ export function createApp(
             delete b.renter_email;
             delete b.owner_email;
           }
-          return b;
+          return {
+            ...lifecycle.serialize(b),
+            openIssues: lifecycle.openIssueCount(b.id),
+          };
         }),
-    }),
-  );
+    });
+  });
+  app.get("/api/bookings/:id/lifecycle", auth, (req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.json(
+      lifecycle.details(
+        lifecycle.lookup(req.params.id, req.user.id),
+        req.user.id,
+      ),
+    );
+  });
+  app.post("/api/bookings/:id/lifecycle", auth, (req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.json(lifecycle.mutate(req.params.id, req.user.id, req.body || {}));
+  });
   app.patch("/api/bookings/:id", auth, (req, res) => {
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -561,6 +606,7 @@ export function createApp(
             b.status === "pending") ||
           (renter &&
             status === "cancelled" &&
+            b.stage === "reserved" &&
             ["pending", "approved"].includes(b.status))
         )
       )
@@ -570,7 +616,7 @@ export function createApp(
         const listing = db
           .prepare("SELECT * FROM listings WHERE id=?")
           .get(b.listing_id);
-        if (unavailable(listing, b.start, b.end))
+        if (unavailable(listing, b.start, b.end) || overdue.get(listing.id))
           fail(
             "This listing is paused or unavailable for these dates. Update its availability before approving.",
             409,
@@ -587,7 +633,15 @@ export function createApp(
           "UPDATE bookings SET status='declined' WHERE listing_id=? AND id<>? AND status='pending' AND start<=? AND end>=?",
         ).run(b.listing_id, b.id, b.end, b.start);
       }
-      db.prepare("UPDATE bookings SET status=? WHERE id=?").run(status, b.id);
+      const payment =
+        status === "cancelled" && b.payment === "demo_paid"
+          ? "demo_void"
+          : b.payment;
+      db.prepare("UPDATE bookings SET status=?,payment=? WHERE id=?").run(
+        status,
+        payment,
+        b.id,
+      );
       db.exec("COMMIT");
       res.json({ ok: true });
     } catch (error) {
@@ -595,7 +649,12 @@ export function createApp(
       throw error;
     }
   });
-  app.use(express.static(fileURLToPath(new URL("./public", import.meta.url))));
+  const publicDir = fileURLToPath(new URL("./public", import.meta.url));
+  app.get("/listings/:id", (req, res, next) => {
+    if (!/^\d+$/.test(req.params.id)) return next();
+    res.sendFile("index.html", { root: publicDir });
+  });
+  app.use(express.static(publicDir));
   app.use("/api", (req, res) =>
     res.status(404).json({ error: "Endpoint not found." }),
   );
@@ -617,7 +676,13 @@ export function createApp(
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { app } = createApp();
-  app.listen(process.env.PORT || 3000, "0.0.0.0", () =>
-    console.log(`NeighborRent is running on port ${process.env.PORT || 3000}`),
-  );
+  const port = process.env.PORT || 3000;
+  app.listen(port, "0.0.0.0", (error) => {
+    if (error) {
+      console.error(`Could not start NeighborRent on port ${port}: ${error.message}`);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`NeighborRent is running on port ${port}`);
+  });
 }

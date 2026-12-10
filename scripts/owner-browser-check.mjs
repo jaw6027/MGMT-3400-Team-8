@@ -1,4 +1,4 @@
-import { chromium } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import { createApp } from "../server.js";
 
@@ -54,8 +54,11 @@ try {
   await page
     .getByRole("button", { name: "Edit listing", exact: true })
     .waitFor();
-  const link = page.url();
-  assert.match(link, /#listing\/\d+$/);
+  const legacyLink = page.url();
+  assert.match(legacyLink, /#listing\/\d+$/);
+  await page.getByRole("button", { name: "Copy listing link" }).click();
+  const link = await page.getByLabel("Public listing link").inputValue();
+  assert.match(link, /\/listings\/\d+$/);
   assert.equal(
     await page
       .locator(".detail-art img")
@@ -84,6 +87,47 @@ try {
   await page
     .getByRole("heading", { name: "Your listings", exact: true })
     .waitFor();
+  const sharedContext = await browser.newContext();
+  try {
+    const shared = await sharedContext.newPage();
+    await shared.goto(link);
+    await shared
+      .getByRole("heading", {
+        name: "Pilot project kit",
+        exact: true,
+        level: 2,
+      })
+      .waitFor();
+    await expect(shared.locator(".detail-price strong")).toHaveText("$22.00");
+    await shared
+      .getByText(`From ${day(2)} · through ${day(10)}`, { exact: true })
+      .waitFor();
+    await shared.waitForFunction(() => {
+      const img = document.querySelector(".detail-art img");
+      return img?.complete && img.naturalWidth === 1;
+    });
+    await shared
+      .getByRole("button", { name: "Sign in to request →" })
+      .waitFor();
+    await shared.reload();
+    await shared
+      .getByRole("heading", {
+        name: "Pilot project kit",
+        exact: true,
+        level: 2,
+      })
+      .waitFor();
+    await shared.goto(legacyLink);
+    await shared
+      .getByRole("heading", {
+        name: "Pilot project kit",
+        exact: true,
+        level: 2,
+      })
+      .waitFor();
+  } finally {
+    await sharedContext.close();
+  }
   await page.locator("#account-button").click();
   await page.goto(base + "/#browse");
   await page
@@ -199,7 +243,7 @@ try {
     .waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "Owner browser flow passed: photo upload, editing, availability, pause/resume, deep links, filters, login draft recovery, decline, photo removal, mobile dialog, and safe listing removal.",
+    "Owner browser flow passed: photo upload, editing, availability, pause/resume, separate-browser canonical and legacy links, filters, login draft recovery, decline, photo removal, mobile dialog, and safe listing removal.",
   );
 } finally {
   await browser.close();

@@ -1,0 +1,401 @@
+import { rentalPricing } from "./pricing.js";
+
+const roleLabel = { owner: "Owner", renter: "Renter" };
+const fields = {
+  body: "Body, casing and visible condition",
+  operation: "Operation and controls",
+  accessories: "Accessories, attachments and parts",
+};
+const outcomes = {
+  good: "Checked and in good condition",
+  issue: "Issue noted",
+  not_applicable: "Not applicable",
+};
+const issueStatuses = {
+  pending_review: "Pending review",
+  under_investigation: "Under investigation",
+  disputed: "Disputed",
+  resolved: "Resolved",
+  propose_resolution: "Resolution proposed",
+};
+
+export function rentalStage(b) {
+  if (b.status !== "approved")
+    return {
+      pending: "Awaiting owner review",
+      declined: "Declined",
+      cancelled: "Cancelled",
+    }[b.status];
+  if (b.stage === "completed") return "Completed";
+  if (b.stage === "returned")
+    return b.openIssues ? "Returned · issues open" : "Returned";
+  if (b.stage === "active") return "Active · return due";
+  if (b.end < new Date().toISOString().slice(0, 10))
+    return "Reservation window ended";
+  return b.payment === "demo_paid"
+    ? "Pickup upcoming"
+    : "Awaiting demo payment";
+}
+
+export function dashboardSummary(bookings) {
+  const approved = bookings.filter((b) => b.status === "approved");
+  const today = new Date().toISOString().slice(0, 10);
+  const upcoming = approved.filter(
+    (b) => b.stage === "reserved" && b.end >= today,
+  );
+  return [
+    ["Awaiting payment", upcoming.filter((b) => b.payment === "unpaid")],
+    ["Upcoming pickups", upcoming.filter((b) => b.payment === "demo_paid")],
+    ["Active and due back", approved.filter((b) => b.stage === "active")],
+    ["Returned · review", approved.filter((b) => b.stage === "returned")],
+    ["Rentals with issues", approved.filter((b) => b.openIssues > 0)],
+    ["Completed", approved.filter((b) => b.stage === "completed")],
+  ];
+}
+
+export function priceBreakdown(pricing, money, label = "Financial breakdown") {
+  const p = pricing;
+  const rows = [
+    ["Equipment rental value", p.equipment],
+    ["Delivery charges", p.delivery],
+    ["Protection charges", p.protection],
+    ["Other fees", p.other],
+    ["Renter transaction total", p.total],
+    ["Owner proceeds", p.ownerProceeds],
+    [`Marketplace commission (${p.commissionBps / 100}%)`, p.commission],
+    ["Marketplace revenue", p.revenue],
+    ["Direct marketplace cost", p.directCost],
+    ["Marketplace contribution", p.contribution],
+  ];
+  return `<section class="price-breakdown" aria-label="${label}"><dl>${rows
+    .map(
+      ([name, value]) => `<div><dt>${name}</dt><dd>${money(value)}</dd></div>`,
+    )
+    .join("")}</dl></section>`;
+}
+
+export function calculator({ open, money, commissionBps }) {
+  const inputs = [
+    ["equipment", "Equipment rental value ($)", "70", "0.01", "300000"],
+    [
+      "commission",
+      "Marketplace commission (%)",
+      commissionBps / 100,
+      "0.01",
+      "100",
+    ],
+    ["delivery", "Delivery charges ($)", "0", "0.01", "300000"],
+    ["protection", "Protection charges ($)", "0", "0.01", "300000"],
+    ["other", "Other pass-through fees ($)", "0", "0.01", "300000"],
+    ["cost", "Direct marketplace cost ($)", "0", "0.01", "300000"],
+  ];
+  open(
+    "MARKETPLACE ECONOMICS",
+    `<h2>Rental fee calculator</h2>
+    <p>Explore how commission changes owner proceeds and marketplace contribution. Delivery, protection and other fees are modeled as pass-through charges. This calculator is for planning. Reservations use the configured marketplace rate and include equipment rental only.</p>
+    <form id="calculator-form" class="field-row">${inputs
+      .map(
+        ([name, label, value, step, max]) =>
+          `<label>${label}<input name="${name}" type="number" min="0" max="${max}" step="${step}" value="${value}" required></label>`,
+      )
+      .join("")}</form>
+    <div id="calculator-results" aria-live="polite"></div>`,
+  );
+  const form = document.querySelector("#calculator-form");
+  const results = document.querySelector("#calculator-results");
+  function update() {
+    if (!form.checkValidity()) {
+      results.textContent =
+        "Enter valid amounts and a commission from 0% to 100%.";
+      return;
+    }
+    const values = Object.fromEntries(new FormData(form));
+    const cents = (key) => Math.round(Number(values[key]) * 100);
+    results.innerHTML = priceBreakdown(
+      rentalPricing({
+        equipment: cents("equipment"),
+        commissionBps: cents("commission"),
+        delivery: cents("delivery"),
+        protection: cents("protection"),
+        other: cents("other"),
+        directCost: cents("cost"),
+      }),
+      money,
+    );
+  }
+  form.addEventListener("input", update);
+  form.addEventListener("submit", (e) => e.preventDefault());
+  update();
+}
+
+export async function rentalRecord(
+  id,
+  { api, send, open, escape, money, today, wireForm, toast, refresh },
+) {
+  const endpoint = `/api/bookings/${id}/lifecycle`;
+  const root = document.querySelector("#modal-content");
+  let b = await api(endpoint);
+  const title = (s) => roleLabel[s];
+  const note = (value) => `<p class="record-notes">${escape(value)}</p>`;
+  const action = (label, key, extra = "") =>
+    `<button type="button" class="outline" data-rental-action="${key}" ${extra}>${label}</button>`;
+
+  function reportForm(phase, own) {
+    return `<form id="condition-form"><fieldset><legend>Your ${phase} condition record</legend>
+      <div class="inspection-grid">${Object.entries(fields)
+        .map(
+          ([key, label]) =>
+            `<label>${label}<select name="${key}" required>
+        <option value="">Choose result</option>${Object.entries(outcomes)
+          .map(
+            ([value, description]) =>
+              `<option value="${value}" ${own?.checklist[key] === value ? "selected" : ""}>${description}</option>`,
+          )
+          .join("")}
+        </select></label>`,
+        )
+        .join("")}</div>
+      <label>Condition notes<textarea name="notes" maxlength="1000" placeholder="Describe wear, damage or included accessories">${escape(own?.notes)}</textarea></label>
+      <label>Condition photo (optional)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
+      <small class="fine">One JPEG, PNG, or WebP up to 2 MB. Visible to the two participants.</small>
+      ${own?.photo ? '<label class="checkbox-label"><input type="checkbox" name="removePhoto"> Remove saved photo</label>' : ""}
+      <p class="form-error" role="alert"></p><button type="submit" class="dark">Save ${phase} condition</button>
+      </fieldset></form>`;
+  }
+
+  function inspection(phase, editable) {
+    const data = b[phase];
+    const own = data.reports.find((r) => r.role === b.role);
+    const confirmed = data.confirmations.map((c) => c.role);
+    if (!editable && !data.reports.length) return "";
+    return `<section class="record-section"><h3>${phase === "pickup" ? "Pickup" : "Return"} condition</h3>
+      <p>${["owner", "renter"].map((role) => `${title(role)}: ${confirmed.includes(role) ? "confirmed" : "awaiting confirmation"}`).join(" · ")}</p>
+      <div class="inspection-grid">${data.reports
+        .map(
+          (r) =>
+            `<article class="inspection-summary"><h4>${title(r.role)} record</h4>
+        <ul>${Object.entries(fields)
+          .map(
+            ([key, label]) =>
+              `<li>${label} — ${outcomes[r.checklist[key]]}</li>`,
+          )
+          .join("")}</ul>
+        ${r.notes ? note(r.notes) : ""}${r.photo ? `<div class="condition-photo"><img src="${escape(r.photo)}" alt="${title(r.role)} ${phase} condition photo"></div>` : ""}
+        </article>`,
+        )
+        .join("")}</div>
+      ${editable && !confirmed.length ? reportForm(phase, own) : ""}
+      ${
+        editable && confirmed.length
+          ? `<details><summary>Revise your condition record</summary>
+        <p>Saving a revision clears any confirmation for this handoff. Both parties will review the updated records.</p>
+        ${reportForm(phase, own)}</details>`
+          : ""
+      }
+      ${
+        editable && data.reports.length === 2 && !confirmed.includes(b.role)
+          ? `<p>Review both records. Confirm only when you agree they document the ${phase} condition.</p>${action(`Confirm ${phase} condition`, "confirm", `data-phase="${phase}"`)}`
+          : editable && data.reports.length < 2
+            ? "<p>Both parties must save their checklist before either can confirm.</p>"
+            : ""
+      }</section>`;
+  }
+
+  function issueSection(editable) {
+    if (!editable && !b.issues.length) return "";
+    return `<section class="record-section"><h3>Damage and missing items</h3>
+      ${
+        b.issues.length
+          ? b.issues
+              .map(
+                (i) => `<article class="issue-record">
+        <h4>${i.kind === "damage" ? "Damage" : "Missing accessory"} · ${issueStatuses[i.status]}</h4>
+        <p>Reported by ${title(i.reporter).toLowerCase()}</p>${note(i.notes)}
+        ${i.resolution ? `<strong>${i.status === "resolved" ? "Agreed resolution" : "Proposed resolution"}</strong>${note(i.resolution)}` : ""}
+        <details><summary>Issue history</summary><ul>${i.history
+          .map(
+            (event) =>
+              `<li>${title(event.role)} · ${issueStatuses[event.status]}${note(event.notes)}</li>`,
+          )
+          .join("")}</ul></details>
+        ${
+          editable && i.status !== "resolved"
+            ? `<form id="issue-update-${i.id}">
+          <label>Update issue<select name="status">
+            <option value="under_investigation">Under investigation</option><option value="disputed">Disputed</option>
+            <option value="propose_resolution">Propose a resolution</option>
+          </select></label><label>Update notes<textarea name="notes" maxlength="1000" required></textarea></label>
+          <p class="form-error" role="alert"></p><button type="submit" class="outline">Save issue update</button>
+        </form>${i.proposed_by && i.proposed_by !== b.role ? action("Accept proposed resolution", "accept", `data-issue="${i.id}"`) : ""}`
+            : ""
+        }
+      </article>`,
+              )
+              .join("")
+          : "<p>No issues reported.</p>"
+      }
+      ${
+        editable
+          ? `<details><summary>Report damage or a missing item</summary>
+        <form id="issue-form"><label>Issue type<select name="kind"><option value="damage">Damage</option><option value="missing_accessory">Missing accessory</option></select></label>
+        <label>Issue description<textarea name="notes" maxlength="1000" required></textarea></label>
+        <p class="form-error" role="alert"></p><button class="dark" type="submit">File issue</button></form></details>`
+          : ""
+      }
+    </section>`;
+  }
+
+  function render() {
+    const accepted = b.status === "approved";
+    const demoPaid = b.payment === "demo_paid";
+    const canPay = accepted && b.stage === "reserved" && b.end >= today();
+    const pickup =
+      accepted &&
+      b.stage === "reserved" &&
+      demoPaid &&
+      b.start <= today() &&
+      b.end >= today();
+    const returning = accepted && b.stage === "active";
+    const returned = accepted && b.stage === "returned";
+    const openIssues = b.issues.filter((i) => i.status !== "resolved").length;
+    const needsIssue = b.return.reports.some(
+      (r) =>
+        Object.values(r.checklist).includes("issue") &&
+        !b.issues.some((issue) => issue.reporter === r.role),
+    );
+    open(
+      "RENTAL RECORD",
+      `<h2>${escape(b.title)}</h2>
+      <p><strong>${rentalStage({ ...b, openIssues })}</strong> · ${escape(b.start)} to ${escape(b.end)}</p>
+      <p class="fine">Review the latest confirmations and issue updates. ${action("Refresh record", "refresh", `data-refresh-record="${id}"`)}</p>
+      ${
+        b.pricing
+          ? `<details><summary>Price breakdown · ${money(b.total)}</summary>${priceBreakdown(b.pricing, money)}</details>`
+          : `<p>Original reservation total: <strong>${money(b.total)}</strong>. This reservation predates itemized pricing.</p>`
+      }
+      <section class="record-section"><h3>Demonstration payment</h3>
+      <p>${
+        demoPaid
+          ? "Demo payment recorded."
+          : b.payment === "demo_void"
+            ? "Demo payment voided on cancellation."
+            : canPay
+              ? "Payment pending."
+              : accepted
+                ? "Payment was not recorded within the reservation window."
+                : "No payment is due."
+      }
+        No funds or card details are collected.</p>
+      ${canPay && !demoPaid && b.role === "renter" ? action("Record demo payment", "pay") : ""}
+      ${accepted && b.stage === "reserved" && demoPaid && b.start > today() ? `<p>Pickup condition checks open on ${escape(b.start)}.</p>` : ""}</section>
+      ${inspection("pickup", pickup)}${inspection("return", returning)}
+      ${issueSection(returning || returned)}
+      ${
+        returned
+          ? `<section class="record-section"><h3>Complete rental</h3>
+        <p>${
+          openIssues
+            ? "Completion is blocked until all open issues are resolved."
+            : needsIssue
+              ? "Each party that noted a return issue must file a report."
+              : "Both parties confirmed the return. This rental is ready to complete."
+        }</p>
+        ${!openIssues && !needsIssue ? action("Complete rental", "complete") : ""}</section>`
+          : ""
+      }
+      <p class="form-error" data-rental-error role="alert"></p>`,
+    );
+    if (pickup || returning) {
+      const phase = pickup ? "pickup" : "return";
+      const own = b[phase].reports.find((r) => r.role === b.role);
+      if (root.querySelector("#condition-form"))
+        wireForm("#condition-form", async (data) => {
+          const photo = data.photo.size
+            ? await readPhoto(data.photo)
+            : data.removePhoto
+              ? ""
+              : own?.photo || "";
+          const checklist = Object.fromEntries(
+            Object.keys(fields).map((key) => [key, data[key]]),
+          );
+          await update(
+            { action: "report", phase, checklist, notes: data.notes, photo },
+            "Condition saved.",
+          );
+        });
+    }
+    if (root.querySelector("#issue-form"))
+      wireForm("#issue-form", (data) =>
+        update({ ...data, action: "issue" }, "Issue recorded."),
+      );
+    for (const i of b.issues) {
+      if (root.querySelector(`#issue-update-${i.id}`))
+        wireForm(`#issue-update-${i.id}`, (data) =>
+          update(
+            { ...data, action: "issue_update", issueId: i.id },
+            "Issue updated.",
+          ),
+        );
+    }
+    root.querySelectorAll("[data-rental-action]").forEach((button) => {
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          const { rentalAction, phase, issue } = button.dataset;
+          if (rentalAction === "refresh") {
+            b = await api(endpoint);
+            render();
+          } else if (rentalAction === "accept") {
+            const expectedResolution = b.issues.find(
+              (i) => i.id === Number(issue),
+            ).resolution;
+            await update(
+              {
+                action: "issue_update",
+                status: "resolved",
+                issueId: Number(issue),
+                expectedResolution,
+              },
+              "Resolution accepted.",
+            );
+          } else {
+            const expectedVersion = phase ? b[phase].version : undefined;
+            await update(
+              { action: rentalAction, phase, expectedVersion },
+              "Rental record updated.",
+            );
+          }
+        } catch (error) {
+          root.querySelector("[data-rental-error]").textContent = error.message;
+          button.disabled = false;
+        }
+      };
+    });
+  }
+
+  async function update(data, message) {
+    b = await send(endpoint, data);
+    if (
+      document.querySelector("#modal").open &&
+      root.querySelector(`[data-refresh-record="${id}"]`)
+    )
+      render();
+    toast(message);
+    refresh().catch((error) => toast(error.message));
+  }
+  render();
+}
+
+function readPhoto(file) {
+  if (file.size > 2 * 1024 * 1024)
+    throw new Error("Choose a photo up to 2 MB.");
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type))
+    throw new Error("Choose a JPEG, PNG or WebP photo.");
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () =>
+      reject(new Error("Could not read the selected photo."));
+    reader.readAsDataURL(file);
+  });
+}

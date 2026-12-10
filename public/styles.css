@@ -1147,3 +1147,114 @@ textarea:focus-visible {
   right: 36px;
   transform: rotate(3deg);
 }
+
+.project-finder,
+.record-section,
+.rental-overview {
+  margin: 1.25rem 0;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid #dce2d5;
+  border-radius: 16px;
+  background: #f8faf4;
+}
+.project-finder {
+  display: grid;
+  grid-template-columns: 1fr minmax(220px, 0.65fr);
+  gap: 1rem;
+  align-items: center;
+}
+.project-finder h3,
+.record-section h3,
+.rental-overview h2 {
+  margin-top: 0;
+}
+.project-finder p,
+.project-finder label {
+  margin-bottom: 0;
+}
+.timeline-grid,
+.inspection-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
+  gap: 0.75rem;
+}
+.timeline-grid details,
+.inspection-summary,
+.issue-record,
+.price-breakdown {
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid #dce2d5;
+  border-radius: 12px;
+  background: #fff;
+}
+.timeline-grid .text {
+  display: block;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.record-section details,
+.record-section form,
+.issue-record + .issue-record,
+.price-breakdown {
+  margin-top: 0.75rem;
+}
+.inspection-summary h4,
+.issue-record h4 {
+  margin: 0 0 0.5rem;
+}
+.inspection-summary ul,
+.issue-record ul {
+  padding-inline-start: 1.25rem;
+}
+.record-notes {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.condition-photo img {
+  display: block;
+  width: 100%;
+  max-height: 210px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+.issue-count {
+  margin-left: 0.5rem;
+  color: #792a12;
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+.price-breakdown dl {
+  margin: 0;
+}
+.price-breakdown dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.7rem;
+  padding: 0.3rem 0;
+}
+.price-breakdown dl div:nth-child(5),
+.price-breakdown dl div:last-child {
+  border-top: 1px solid #dce2d5;
+  font-weight: 700;
+}
+.price-breakdown dd {
+  margin: 0;
+  white-space: nowrap;
+}
+@media (max-width: 600px) {
+  .project-finder {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  nav {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}

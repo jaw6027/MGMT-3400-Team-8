@@ -232,14 +232,21 @@ test("availability changes decline incompatible pending requests; search filters
   assert.equal((await anon("/api/listings?sort=invalid")).status, 400);
 });
 
-test("existing SQLite databases migrate additively and listing updates survive restart", async (t) => {
+test("SQLite migrations preserve prior bookings and listing updates survive restart", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "neighborrent-migration-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const filename = path.join(dir, "legacy.sqlite");
   const legacy = new DatabaseSync(filename);
-  legacy.exec(
-    "CREATE TABLE listings(id INTEGER PRIMARY KEY,owner_id INTEGER,title TEXT,category TEXT,area TEXT,price INTEGER,description TEXT,demo INTEGER DEFAULT 0); INSERT INTO listings VALUES(91,1,'Legacy item','Moving','Campus',1000,'Preserved description',0)",
-  );
+  legacy.exec(`
+    CREATE TABLE listings(id INTEGER PRIMARY KEY,owner_id INTEGER,title TEXT,category TEXT,area TEXT,price INTEGER,description TEXT,demo INTEGER DEFAULT 0);
+    INSERT INTO listings VALUES(91,1,'Legacy item','Moving','Campus',1000,'Preserved description',0);
+    CREATE TABLE bookings(id INTEGER PRIMARY KEY,listing_id INTEGER,renter_id INTEGER,start TEXT,end TEXT,total INTEGER,message TEXT,status TEXT DEFAULT 'pending',created TEXT DEFAULT CURRENT_TIMESTAMP);
+  `);
+  legacy
+    .prepare(
+      "INSERT INTO bookings(id,listing_id,renter_id,start,end,total,message,status) VALUES(1,91,2,?,?,1750,'Legacy reservation','approved')",
+    )
+    .run(day(2), day(2));
   legacy.close();
   const first = createApp(filename);
   assert.equal(
@@ -260,5 +267,18 @@ test("existing SQLite databases migrate additively and listing updates survive r
   assert.equal(item.paused, 1);
   assert.equal(item.available_from, day(2));
   assert.equal(item.description, "Preserved description");
+  const booking = second.db
+    .prepare("SELECT quote,stage,payment,status,total FROM bookings WHERE id=1")
+    .get();
+  assert.deepEqual(
+    { ...booking },
+    {
+      quote: null,
+      stage: "reserved",
+      payment: "unpaid",
+      status: "approved",
+      total: 1750,
+    },
+  );
   second.db.close();
 });
