@@ -108,6 +108,7 @@ function listingFields(b) {
     from,
     until,
     b.paused ? 1 : 0,
+    b.care_notes ? text(b.care_notes, "Equipment care notes", 1000) : "",
   ];
 }
 function unavailable(listing, start, end) {
@@ -147,6 +148,7 @@ export function createApp(
     ["available_until", "TEXT NOT NULL DEFAULT ''"],
     ["paused", "INTEGER NOT NULL DEFAULT 0"],
     ["archived", "INTEGER NOT NULL DEFAULT 0"],
+    ["care_notes", "TEXT NOT NULL DEFAULT ''"],
   ]) {
     if (!columns.has(name))
       db.exec(`ALTER TABLE listings ADD COLUMN ${name} ${type}`);
@@ -421,7 +423,7 @@ export function createApp(
     const values = listingFields(req.body);
     const result = db
       .prepare(
-        "INSERT INTO listings(owner_id,title,category,area,price,description,photo,available_from,available_until,paused) VALUES(?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO listings(owner_id,title,category,area,price,description,photo,available_from,available_until,paused,care_notes) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
       )
       .run(req.user.id, ...values);
     res
@@ -463,7 +465,7 @@ export function createApp(
     db.exec("BEGIN IMMEDIATE");
     try {
       db.prepare(
-        "UPDATE listings SET title=?,category=?,area=?,price=?,description=?,photo=?,available_from=?,available_until=?,paused=? WHERE id=?",
+        "UPDATE listings SET title=?,category=?,area=?,price=?,description=?,photo=?,available_from=?,available_until=?,paused=?,care_notes=? WHERE id=?",
       ).run(...values, item.id);
       db.prepare(
         "UPDATE bookings SET status='declined' WHERE listing_id=? AND status='pending' AND ((?<>'' AND start<?) OR (?<>'' AND end>?))",
@@ -550,28 +552,60 @@ export function createApp(
       pricing,
     });
   });
+  function userBookings(userId) {
+    return db
+      .prepare(
+        `SELECT b.*,l.title,l.area,l.owner_id,l.archived,u.name AS renter,o.name AS owner,
+      u.email AS renter_email,o.email AS owner_email FROM bookings b JOIN listings l ON l.id=b.listing_id
+      JOIN users u ON u.id=b.renter_id JOIN users o ON o.id=l.owner_id
+      WHERE b.renter_id=? OR l.owner_id=? ORDER BY b.id DESC`,
+      )
+      .all(userId, userId)
+      .map((b) => {
+        if (b.status !== "approved") {
+          delete b.renter_email;
+          delete b.owner_email;
+        }
+        return lifecycle.summary(b);
+      });
+  }
   app.get("/api/dashboard", auth, (req, res) => {
+    const bookings = userBookings(req.user.id);
     res.set("Cache-Control", "no-store");
     res.json({
       listings: db
         .prepare(listingSelect + " WHERE l.owner_id=? AND l.archived=0")
         .all(req.user.id),
-      bookings: db
-        .prepare(
-          `SELECT b.*,l.title,l.area,l.owner_id,u.name AS renter,o.name AS owner,u.email AS renter_email,o.email AS owner_email FROM bookings b JOIN listings l ON l.id=b.listing_id JOIN users u ON u.id=b.renter_id JOIN users o ON o.id=l.owner_id WHERE b.renter_id=? OR l.owner_id=? ORDER BY b.id DESC`,
-        )
-        .all(req.user.id, req.user.id)
-        .map((b) => {
-          if (b.status !== "approved") {
-            delete b.renter_email;
-            delete b.owner_email;
-          }
-          return {
-            ...lifecycle.serialize(b),
-            openIssues: lifecycle.openIssueCount(b.id),
-          };
-        }),
+      bookings,
+      notifications: lifecycle.coordination.notifications(
+        req.user.id,
+        bookings,
+      ),
     });
+  });
+  app.get("/api/notifications", auth, (req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.json(
+      lifecycle.coordination.notifications(
+        req.user.id,
+        userBookings(req.user.id),
+      ),
+    );
+  });
+  app.post("/api/notifications/read", auth, (req, res) => {
+    const key = req.body?.key;
+    if (
+      !lifecycle.coordination
+        .notifications(req.user.id, userBookings(req.user.id))
+        .some((notice) => notice.key === key)
+    )
+      fail("Notification is no longer available.", 404);
+    lifecycle.coordination.read(req.user.id, key);
+    res.json({ ok: true });
+  });
+  app.get("/api/support", auth, (req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.json(lifecycle.supportQueue(req.user.id));
   });
   app.get("/api/bookings/:id/lifecycle", auth, (req, res) => {
     res.set("Cache-Control", "no-store");
@@ -637,11 +671,9 @@ export function createApp(
         status === "cancelled" && b.payment === "demo_paid"
           ? "demo_void"
           : b.payment;
-      db.prepare("UPDATE bookings SET status=?,payment=? WHERE id=?").run(
-        status,
-        payment,
-        b.id,
-      );
+      db.prepare(
+        "UPDATE bookings SET status=?,payment=?,approved_at=CASE WHEN ?='approved' THEN CURRENT_TIMESTAMP ELSE approved_at END WHERE id=?",
+      ).run(status, payment, status, b.id);
       db.exec("COMMIT");
       res.json({ ok: true });
     } catch (error) {
@@ -679,7 +711,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = process.env.PORT || 3000;
   app.listen(port, "0.0.0.0", (error) => {
     if (error) {
-      console.error(`Could not start NeighborRent on port ${port}: ${error.message}`);
+      console.error(
+        `Could not start NeighborRent on port ${port}: ${error.message}`,
+      );
       process.exitCode = 1;
       return;
     }

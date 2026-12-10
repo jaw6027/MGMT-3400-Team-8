@@ -1258,3 +1258,134 @@ summary {
     justify-content: flex-start;
   }
 }
+
+header nav {
+  flex-wrap: wrap;
+}
+.record-navigation,
+.dashboard-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+.record-navigation {
+  margin-top: 1rem;
+}
+.record-navigation .text {
+  padding-inline: 0;
+}
+.readiness {
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid #cbd9cc;
+  border-radius: 14px;
+  background: #f3f8f3;
+}
+.readiness :is(h3, h4) {
+  margin: 0.6rem 0 0.3rem;
+}
+.readiness ul,
+.updates-list,
+.card-appointments {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+}
+.readiness progress {
+  width: 100%;
+  accent-color: #286245;
+}
+.readiness li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.5rem;
+  align-items: baseline;
+  padding: 0.25rem 0;
+}
+.readiness button {
+  padding: 0;
+  text-align: left;
+}
+.readiness li small {
+  margin-inline-start: auto;
+}
+.step-icon {
+  color: #5b625c;
+}
+.step-done .step-icon {
+  color: #216142;
+  font-weight: 800;
+}
+.appointments {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+.appointment {
+  min-width: 0;
+  padding: 0.9rem;
+  background: #fff;
+  border-radius: 12px;
+  border: 1px solid #dce2d5;
+  overflow-wrap: anywhere;
+}
+.appointment h4 {
+  margin: 0 0 0.6rem;
+}
+.appointment-state,
+.notice-badge {
+  display: inline-block;
+  margin: 0.15rem 0;
+  padding: 0.2rem 0.5rem;
+  border-radius: 6px;
+  background: #fff3da;
+  color: #654917;
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+.appointment-state.confirmed {
+  background: #e4f1e6;
+  color: #24573c;
+}
+.appointment-history {
+  padding-inline-start: 1.25rem;
+}
+.appointment-history small,
+.updates-list a span {
+  display: block;
+}
+.updates-list li {
+  display: flex;
+  align-items: start;
+  gap: 0.6rem;
+  padding: 0.7rem;
+  border-bottom: 1px solid #dce2d5;
+}
+.updates-list li:last-child {
+  border-bottom: 0;
+}
+.updates-list a {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.updates-list a strong,
+.dashboard-links a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.updates-list li.notice-unread {
+  border-inline-start: 3px solid #3c7050;
+}
+.card-appointments {
+  font-size: 0.88rem;
+  color: #285542;
+}
+.rental-contact {
+  overflow-wrap: anywhere;
+}
+
+header nav a[aria-current="page"] {
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}

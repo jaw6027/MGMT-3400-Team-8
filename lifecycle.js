@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { createCoordination } from "./coordination.js";
 import { rentalPricing } from "./public/pricing.js";
 
 const conditionItems = ["body", "operation", "accessories"];
@@ -16,6 +17,7 @@ export function createLifecycle(
   );
   for (const [name, definition] of [
     ["quote", "TEXT"],
+    ["approved_at", "TEXT"],
     ["payment", "TEXT NOT NULL DEFAULT 'unpaid'"],
     ["stage", "TEXT NOT NULL DEFAULT 'reserved'"],
   ]) {
@@ -48,6 +50,67 @@ export function createLifecycle(
     );
   `);
 
+  const issueColumns = db.prepare("PRAGMA table_info(damage_issues)").all();
+  if (!issueColumns.some((column) => column.name === "evidence"))
+    db.exec(
+      "ALTER TABLE damage_issues ADD COLUMN evidence TEXT NOT NULL DEFAULT ''",
+    );
+  if (!issueColumns.some((column) => column.name === "report_phase"))
+    db.exec(
+      "ALTER TABLE damage_issues ADD COLUMN report_phase TEXT NOT NULL DEFAULT 'return'",
+    );
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS issues_by_booking ON damage_issues(booking_id);
+    CREATE INDEX IF NOT EXISTS events_by_issue ON damage_events(issue_id,id);
+  `);
+  const coordination = createCoordination(db, { fail, text });
+  const issueKinds = [
+    "damage",
+    "missing_accessory",
+    "missing_equipment",
+    "late_return",
+    "listing_description",
+    "handoff_disagreement",
+    "other",
+  ];
+
+  function inspectionSummary(id, phase) {
+    const checked = db
+      .prepare(
+        "SELECT COUNT(*) AS total FROM condition_reports WHERE booking_id=? AND phase=?",
+      )
+      .get(id, phase).total;
+    const confirmed = confirmations(id, phase).length;
+    return { checked, confirmed, revision: `${checked}-${confirmed}` };
+  }
+  function summary(b) {
+    const supportRevision = db
+      .prepare(
+        `SELECT MAX(e.id) AS revision FROM damage_events e
+      JOIN damage_issues i ON i.id=e.issue_id WHERE i.booking_id=? AND i.status<>'resolved'`,
+      )
+      .get(b.id).revision;
+    return {
+      ...serialize(b),
+      openIssues: openIssueCount(b.id),
+      supportRevision,
+      schedule: coordination.schedule(b.id),
+      inspections: {
+        pickup: inspectionSummary(b.id, "pickup"),
+        return: inspectionSummary(b.id, "return"),
+      },
+    };
+  }
+  function supportQueue(userId) {
+    return db
+      .prepare(
+        `SELECT i.id,i.booking_id,i.reporter,i.kind,i.status,i.created_at,l.title,
+      CASE WHEN l.owner_id=? THEN 'owner' ELSE 'renter' END AS viewer_role
+      FROM damage_issues i JOIN bookings b ON b.id=i.booking_id JOIN listings l ON l.id=b.listing_id
+      WHERE b.renter_id=? OR l.owner_id=? ORDER BY (i.status='resolved'),i.id DESC`,
+      )
+      .all(userId, userId, userId);
+  }
   const quote = (equipment) => rentalPricing({ equipment, commissionBps });
   function reports(id, phase) {
     return db
@@ -94,7 +157,9 @@ export function createLifecycle(
   function lookup(id, userId) {
     const b = db
       .prepare(
-        "SELECT b.*,l.owner_id,l.title FROM bookings b JOIN listings l ON l.id=b.listing_id WHERE b.id=?",
+        `SELECT b.*,l.owner_id,l.title,l.archived,l.care_notes,r.email AS renter_email,o.email AS owner_email
+        FROM bookings b JOIN listings l ON l.id=b.listing_id JOIN users r ON r.id=b.renter_id
+        JOIN users o ON o.id=l.owner_id WHERE b.id=?`,
       )
       .get(Number(id));
     if (!b || ![b.owner_id, b.renter_id].includes(userId))
@@ -102,8 +167,15 @@ export function createLifecycle(
     return b;
   }
   function details(b, userId) {
+    const { renter_email, owner_email, ...record } = b;
+    const approved = b.status === "approved";
     return {
-      ...serialize(b),
+      ...serialize(record),
+      contact:
+        approved && renter_email && owner_email
+          ? { owner: owner_email, renter: renter_email }
+          : null,
+      schedule: coordination.schedule(b.id, true),
       role: b.owner_id === userId ? "owner" : "renter",
       pickup: inspection(b.id, "pickup"),
       return: inspection(b.id, "return"),
@@ -111,7 +183,7 @@ export function createLifecycle(
         ...issue,
         history: db
           .prepare(
-            "SELECT role,status,notes,created_at FROM damage_events WHERE issue_id=? ORDER BY id",
+            "SELECT id,role,status,notes,created_at FROM damage_events WHERE issue_id=? ORDER BY id",
           )
           .all(issue.id),
       })),
@@ -125,7 +197,10 @@ export function createLifecycle(
     try {
       const b = lookup(id, userId);
       const role = b.owner_id === userId ? "owner" : "renter";
-      if (b.status !== "approved" || b.stage === "completed")
+      if (
+        body.action !== "issue_update" &&
+        (b.status !== "approved" || b.stage === "completed")
+      )
         fail("This rental is closed to updates.", 409);
       switch (body.action) {
         case "pay": {
@@ -203,20 +278,25 @@ export function createLifecycle(
             );
           break;
         }
+        case "appointment":
+          coordination.change(b, role, body);
+          break;
         case "issue": {
-          if (!["active", "returned"].includes(b.stage))
-            fail(
-              "Return issues can be reported after pickup is confirmed.",
-              409,
-            );
-          if (!["damage", "missing_accessory"].includes(body.kind))
-            fail("Choose an issue type.");
+          if (!issueKinds.includes(body.kind)) fail("Choose an issue type.");
           const notes = text(body.notes, "Issue description", 1000);
+          const evidence = validatePhoto(body.evidence ?? "");
           const { lastInsertRowid } = db
             .prepare(
-              "INSERT INTO damage_issues(booking_id,reporter,kind,notes) VALUES(?,?,?,?)",
+              "INSERT INTO damage_issues(booking_id,reporter,kind,notes,evidence,report_phase) VALUES(?,?,?,?,?,?)",
             )
-            .run(b.id, role, body.kind, notes);
+            .run(
+              b.id,
+              role,
+              body.kind,
+              notes,
+              evidence,
+              b.stage === "reserved" ? "pre_pickup" : "return",
+            );
           recordIssueEvent(lastInsertRowid, role, "pending_review", notes);
           break;
         }
@@ -228,7 +308,7 @@ export function createLifecycle(
             fail("Both parties must confirm the return first.", 409);
           if (openIssueCount(b.id))
             fail(
-              "Resolve all open damage issues before completing this rental.",
+              "Resolve all open support cases before completing this rental.",
               409,
             );
           const returnConcerns = reports(b.id, "return").filter((r) =>
@@ -237,7 +317,17 @@ export function createLifecycle(
           const documented = issues(b.id);
           if (
             returnConcerns.some(
-              (r) => !documented.some((issue) => issue.reporter === r.role),
+              (r) =>
+                !documented.some(
+                  (issue) =>
+                    issue.reporter === r.role &&
+                    issue.report_phase === "return" &&
+                    [
+                      "damage",
+                      "missing_accessory",
+                      "missing_equipment",
+                    ].includes(issue.kind),
+                ),
             )
           )
             fail(
@@ -287,6 +377,13 @@ export function createLifecycle(
     if (!issue) fail("Issue not found.", 404);
     if (issue.status === "resolved")
       fail("This issue is already resolved.", 409);
+    if (body.expectedEvent !== undefined) {
+      const latest = db
+        .prepare("SELECT MAX(id) AS id FROM damage_events WHERE issue_id=?")
+        .get(issue.id).id;
+      if (body.expectedEvent !== latest)
+        fail("The case changed. Refresh and review the latest update.", 409);
+    }
     const { status } = body;
     let notes,
       resolution = "",
@@ -316,5 +413,13 @@ export function createLifecycle(
     recordIssueEvent(issue.id, role, status, notes);
   }
 
-  return { quote, serialize, lookup, details, mutate, openIssueCount };
+  return {
+    quote,
+    lookup,
+    details,
+    mutate,
+    summary,
+    supportQueue,
+    coordination,
+  };
 }

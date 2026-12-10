@@ -36,6 +36,9 @@ try {
   await page
     .getByLabel("Description & pickup details")
     .fill("Includes case and mounting plate. Collect during daylight.");
+  await page
+    .getByLabel("Equipment care and safety notes (optional)")
+    .fill("Return dry and store the mount in its case.");
   await page.getByLabel("Available from", { exact: true }).fill(day(2));
   await page.getByLabel("Available until", { exact: true }).fill(day(10));
   await page.locator("#photo-file").setInputFiles({
@@ -99,6 +102,11 @@ try {
       })
       .waitFor();
     await expect(shared.locator(".detail-price strong")).toHaveText("$22.00");
+    await expect(
+      shared.getByText("Return dry and store the mount in its case.", {
+        exact: true,
+      }),
+    ).toBeVisible();
     await shared
       .getByText(`From ${day(2)} · through ${day(10)}`, { exact: true })
       .waitFor();

@@ -1,3 +1,9 @@
+import {
+  appointmentTime,
+  issueKinds,
+  issueStatuses,
+  recordedTime,
+} from "./coordination-ui.js";
 import { rentalPricing } from "./pricing.js";
 import {
   calculator,
@@ -14,7 +20,9 @@ let user = null,
   listings = [],
   mode = "login",
   afterLogin = null,
-  detailReturn = "#browse";
+  detailReturn = "#browse",
+  recordReturn = "#dashboard",
+  repeatDraft = null;
 const projects = [
   [
     "Refresh a patio or deck",
@@ -257,9 +265,14 @@ async function detail(id, draft = {}) {
   const min = item.available_from > today() ? item.available_from : today();
   open(
     item.category,
-    `<div class="detail-art"><img class="equipment-photo" src="${escape(artwork(item))}" alt="${escape(item.title)}">${item.demo ? "<small>Sample listing · illustration · class demo</small>" : ""}</div><h2>${escape(item.title)}</h2><p>⌖ ${escape(item.area)} · Listed by ${escape(item.owner)}</p><p class="description">${escape(item.description)}</p><div class="detail-price"><strong>${money(item.price)}</strong> / day <small>Pickup arranged with owner</small></div><section class="availability-box"><h3>Availability</h3><p>${escape(availability(item))}</p>${item.reserved.length ? `<p>Reserved dates (inclusive):</p><ul>${item.reserved.map((r) => `<li>${escape(r.start)} → ${escape(r.end)}</li>`).join("")}</ul>` : "<p>No upcoming approved reservations.</p>"}<small>Requests require owner approval. Dates are checked again when you submit.</small></section><div class="rental-guide"><strong>A clear handoff, every time</strong><p>Confirm pickup and included accessories with the owner after approval. Photograph the condition together and agree on a return time. After approval, record a demo payment and complete the shared pickup and return checklists. The demo offers no coverage.</p></div><button class="text" id="copy-listing">Copy listing link</button><div id="share-address" hidden><label>Public listing link<input type="url" id="listing-url" readonly></label></div>
+    `<div class="detail-art"><img class="equipment-photo" src="${escape(artwork(item))}" alt="${escape(item.title)}">${item.demo ? "<small>Sample listing · illustration · class demo</small>" : ""}</div><h2>${escape(item.title)}</h2><p>⌖ ${escape(item.area)} · Listed by ${escape(item.owner)}</p><p class="description">${escape(item.description)}</p>${item.care_notes ? `<section class="availability-box"><h3>Equipment care and safety</h3><p class="record-notes">${escape(item.care_notes)}</p></section>` : ""}<div class="detail-price"><strong>${money(item.price)}</strong> / day <small>Pickup arranged with owner</small></div><section class="availability-box"><h3>Availability</h3><p>${escape(availability(item))}</p>${item.reserved.length ? `<p>Reserved dates (inclusive):</p><ul>${item.reserved.map((r) => `<li>${escape(r.start)} → ${escape(r.end)}</li>`).join("")}</ul>` : "<p>No upcoming approved reservations.</p>"}<small>Requests require owner approval. Dates are checked again when you submit.</small></section><div class="rental-guide"><strong>A clear handoff, every time</strong><p>Confirm pickup and included accessories with the owner after approval. Photograph the condition together and agree on a return time. After approval, record a demo payment and complete the shared pickup and return checklists. The demo offers no coverage.</p></div><button class="text" id="copy-listing">Copy listing link</button><div id="share-address" hidden><label>Public listing link<input type="url" id="listing-url" readonly></label></div>
   ${owner ? `<div class="owner-tools"><button class="dark" id="edit-listing">Edit listing</button><button class="outline" id="remove-listing">Remove listing</button><a class="button outline" href="#dashboard" id="manage-requests">Manage requests</a></div><p class="fine">Pausing stops new requests. Approved reservations remain in place.</p>` : item.paused || item.overdue || (item.available_until && item.available_until < today()) ? '<div class="empty">This equipment is not accepting requests right now.</div>' : `<form id="booking-form"><div class="field-row"><label>Pickup date<input name="start" type="date" min="${min}" ${item.available_until ? `max="${item.available_until}"` : ""} value="${escape(draft.start || "")}" required></label><label>Return date<input name="end" type="date" min="${min}" ${item.available_until ? `max="${item.available_until}"` : ""} value="${escape(draft.end || "")}" required></label></div><label>Message to owner<textarea name="message" maxlength="1000" placeholder="What are you working on? When can you pick up?" required>${escape(draft.message || "")}</textarea></label><p id="estimate" aria-live="polite">Choose dates to see your estimated total.</p><div id="quote-breakdown"></div><p class="form-error" role="alert"></p><button class="dark full" type="submit">${user ? "Request to rent" : "Sign in to request"} →</button><small class="fine">Up to 30 days. Both pickup and return days are charged. The owner must approve before demo payment is available. Your requested total is saved even if the daily price later changes.</small></form>`}`,
   );
+  if (draft.repeat && $("#booking-form"))
+    $("#booking-form").insertAdjacentHTML(
+      "afterbegin",
+      '<p class="fine">Choose fresh dates to request this item again at its current price and availability.</p>',
+    );
   $("#copy-listing").onclick = async () => {
     const field = $("#listing-url");
     const url = new URL("/listings/" + item.id, location.origin).href;
@@ -344,7 +357,7 @@ function listItem(item = null) {
   item = editing ? item : {};
   open(
     editing ? "MANAGE YOUR EQUIPMENT" : "SHARE WHAT YOU HAVE",
-    `<h2>${editing ? "Make your listing work for you." : "Give your gear a second job."}</h2><p>${editing ? "Update details, photos, and when neighbors can rent." : "Add an item your neighbors can request to rent."}</p><form id="listing-form"><label>Item name<input name="title" maxlength="100" value="${escape(item.title || "")}" placeholder="e.g. Electric pressure washer" required></label><div class="field-row"><label>Category<select name="category">${categories.map((c) => `<option ${c === item.category ? "selected" : ""}>${escape(c)}</option>`).join("")}</select></label><label>Daily price ($)<input name="price" type="number" min="1" max="10000" step="0.01" value="${item.price ? item.price / 100 : ""}" required></label></div><label>Neighborhood or ZIP<input name="area" maxlength="80" value="${escape(item.area || "")}" placeholder="Use an area, not your street address" required></label><label>Description & pickup details<textarea name="description" maxlength="2000" placeholder="What’s included, condition, transport needs, and pickup instructions" required>${escape(item.description || "")}</textarea></label><label>Equipment photo (optional)<input id="photo-file" type="file" accept="image/jpeg,image/png,image/webp"></label><small class="fine">JPEG, PNG, or WebP, up to 2 MB. Use a photo you own. Without a photo, a category illustration is displayed.</small><img id="photo-preview" class="photo-preview" src="${escape(artwork(item))}" alt="Listing photo preview"><label class="checkbox-label"><input type="checkbox" name="remove_photo"> Use category illustration instead of uploaded photo</label><fieldset><legend>Availability</legend><div class="field-row"><label>Available from<input name="available_from" type="date" value="${escape(item.available_from || "")}"></label><label>Available until<input name="available_until" type="date" value="${escape(item.available_until || "")}"></label></div><p class="fine">Leave dates blank for flexible availability. Bookings cannot overlap approved rentals. Shortening this window declines pending requests outside it; approved rentals must remain included.</p><label class="checkbox-label"><input name="paused" type="checkbox" ${item.paused ? "checked" : ""}> Pause new rental requests</label></fieldset><p class="form-error" role="alert"></p><button class="dark full" type="submit">${editing ? "Save changes" : "Publish listing"} →</button></form>`,
+    `<h2>${editing ? "Make your listing work for you." : "Give your gear a second job."}</h2><p>${editing ? "Update details, photos, and when neighbors can rent." : "Add an item your neighbors can request to rent."}</p><form id="listing-form"><label>Item name<input name="title" maxlength="100" value="${escape(item.title || "")}" placeholder="e.g. Electric pressure washer" required></label><div class="field-row"><label>Category<select name="category">${categories.map((c) => `<option ${c === item.category ? "selected" : ""}>${escape(c)}</option>`).join("")}</select></label><label>Daily price ($)<input name="price" type="number" min="1" max="10000" step="0.01" value="${item.price ? item.price / 100 : ""}" required></label></div><label>Neighborhood or ZIP<input name="area" maxlength="80" value="${escape(item.area || "")}" placeholder="Use an area, not your street address" required></label><label>Description & pickup details<textarea name="description" maxlength="2000" placeholder="What’s included, condition, transport needs, and pickup instructions" required>${escape(item.description || "")}</textarea></label><label>Equipment care and safety notes (optional)<textarea name="care_notes" maxlength="1000" placeholder="Setup, safe operation, cleanup or return instructions">${escape(item.care_notes)}</textarea></label><label>Equipment photo (optional)<input id="photo-file" type="file" accept="image/jpeg,image/png,image/webp"></label><small class="fine">JPEG, PNG, or WebP, up to 2 MB. Use a photo you own. Without a photo, a category illustration is displayed.</small><img id="photo-preview" class="photo-preview" src="${escape(artwork(item))}" alt="Listing photo preview"><label class="checkbox-label"><input type="checkbox" name="remove_photo"> Use category illustration instead of uploaded photo</label><fieldset><legend>Availability</legend><div class="field-row"><label>Available from<input name="available_from" type="date" value="${escape(item.available_from || "")}"></label><label>Available until<input name="available_until" type="date" value="${escape(item.available_until || "")}"></label></div><p class="fine">Leave dates blank for flexible availability. Bookings cannot overlap approved rentals. Shortening this window declines pending requests outside it; approved rentals must remain included.</p><label class="checkbox-label"><input name="paused" type="checkbox" ${item.paused ? "checked" : ""}> Pause new rental requests</label></fieldset><p class="form-error" role="alert"></p><button class="dark full" type="submit">${editing ? "Save changes" : "Publish listing"} →</button></form>`,
   );
   let photo = item.photo || "",
     readingPhoto = false;
@@ -406,87 +419,237 @@ function listItem(item = null) {
     );
   });
 }
-async function dashboard() {
-  if (!user) {
-    $("#main").innerHTML =
-      '<section class="signed-out"><div class="eyebrow">YOUR NEXT PROJECT STARTS HERE</div><h1>Rent. Share. Repeat.</h1><p>Sign in to manage your listings and rental requests.</p><button class="dark" id="dashboard-signin">Sign in →</button></section>';
-    $("#dashboard-signin").onclick = () => auth();
-    return;
-  }
-  const data = await api("/api/dashboard");
-  if (location.hash !== "#dashboard" || !user) return;
-  const groups = dashboardSummary(data.bookings);
-  const listed = (records) =>
-    records.length
-      ? records
-          .map(
-            ({ id, title, start, end }) =>
-              `<button class="text" data-rental="${id}">${escape(title)} · ${escape(start)} to ${escape(end)}</button>`,
-          )
-          .join("")
-      : "<p>None</p>";
-  const overview = `<section class="rental-overview"><h2>Rental timeline</h2><div class="timeline-grid">${groups
-    .map(
-      ([label, records]) =>
-        `<details><summary><strong>${records.length}</strong> ${label}</summary>${listed(records)}</details>`,
-    )
-    .join("")}</div></section>`;
+function requireSignIn(message) {
+  if (user) return false;
   $("#main").innerHTML =
-    `<section class="dashboard"><div class="eyebrow">YOUR NEIGHBORRENT</div><h1>Hi, ${escape(user.name.split(" ")[0])}.</h1><p>Keep your projects and your equipment moving.</p><div class="dashboard-stats"><div><strong>${data.listings.length}</strong><span>Your listings</span></div><div><strong>${data.bookings.filter((b) => b.renter_id === user.id).length}</strong><span>Rental requests sent</span></div><div><strong>${data.bookings.filter((b) => b.owner_id === user.id && b.status === "pending").length}</strong><span>Requests to review</span></div></div>${overview}${[
-      "Renting",
-      "Sharing",
-    ]
-      .map((side) => {
-        const records = data.bookings.filter((b) =>
-          side === "Renting" ? b.renter_id === user.id : b.owner_id === user.id,
-        );
-        return `<h2>${side === "Renting" ? "Your rental requests" : "Requests for your equipment"}</h2>${side === "Sharing" ? '<p class="fine">Approving a request blocks those dates and declines overlapping pending requests. Contact details are shared after approval to arrange pickup.</p>' : ""}<div class="request-list">${records.length ? records.map((b) => `<article class="request"><div><span class="status status-${b.status}">${rentalStage(b)}</span>${b.openIssues ? `<span class="issue-count">${b.openIssues} open ${b.openIssues === 1 ? "issue" : "issues"}</span>` : ""}<h3>${escape(b.title)}</h3><p>${escape(b.start)} → ${escape(b.end)} · <strong>${money(b.total)}</strong></p><p>${side === "Renting" ? "Owner: " + escape(b.owner) : "Renter: " + escape(b.renter)} · ${escape(b.area)}</p><blockquote>${escape(b.message)}</blockquote>${b.status === "approved" ? `<p>Arrange pickup: <a class="contact-link" href="mailto:${encodeURIComponent(side === "Renting" ? b.owner_email : b.renter_email)}">${escape(side === "Renting" ? b.owner_email : b.renter_email)}</a></p>` : ""}</div><div class="request-actions"><button class="outline" data-rental="${b.id}">Rental record</button>${side === "Sharing" && b.status === "pending" ? `<button class="dark" data-booking="${b.id}" data-status="approved">Approve</button><button class="outline" data-booking="${b.id}" data-status="declined">Decline</button>` : ""}${side === "Renting" && b.stage === "reserved" && b.start >= today() && ["pending", "approved"].includes(b.status) ? `<button class="outline" data-booking="${b.id}" data-status="cancelled">Cancel request</button>` : ""}</div></article>`).join("") : '<div class="empty">No requests here yet.</div>'}</div>`;
-      })
-      .join(
-        "",
-      )}<div class="results-heading"><h2>Your listings</h2><button class="outline" id="dashboard-list">+ List an item</button></div><div class="grid">${data.listings.length ? data.listings.map(card).join("") : '<div class="empty">Have equipment to share? Add your first listing.</div>'}</div></section>`;
-  $("#dashboard-list").onclick = listItem;
-  listings = data.listings;
-  document.querySelectorAll("[data-item]").forEach(
-    (b) =>
-      (b.onclick = () => {
-        detailReturn = $(".dashboard") ? "#dashboard" : "#browse";
-        location.hash = "listing/" + b.dataset.item;
-      }),
-  );
-  document.querySelectorAll("[data-rental]").forEach((button) => {
-    button.onclick = () =>
-      rentalRecord(button.dataset.rental, {
-        api,
-        send,
-        open,
-        escape,
-        money,
-        today,
-        wireForm,
-        toast,
-        refresh: dashboard,
-      }).catch((e) => toast(e.message));
-  });
-  document.querySelectorAll("[data-booking]").forEach(
-    (b) =>
-      (b.onclick = async () => {
-        b.disabled = true;
-        try {
-          await send(
-            "/api/bookings/" + b.dataset.booking,
-            { status: b.dataset.status },
-            "PATCH",
-          );
-          await dashboard();
-          toast("Request updated.");
-        } catch (e) {
-          toast(e.message);
-          b.disabled = false;
-        }
-      }),
+    `<section class="signed-out"><h1>Sign in to NeighborRent</h1><p>${message}</p>
+    <button class="dark" id="dashboard-signin">Sign in →</button></section>`;
+  $("#dashboard-signin").onclick = () => auth();
+  return true;
+}
+
+function taskHref(id, task, caseId) {
+  return `#rental/${id}/${task}${caseId ? "/" + caseId : ""}`;
+}
+
+function notificationList(items) {
+  return `<ul class="updates-list">${items
+    .map(
+      (item) => `<li class="${item.read ? "" : "notice-unread"}">
+    <a href="${taskHref(item.bookingId, item.task)}" data-notice="${escape(item.key)}"><strong>${escape(item.label)}</strong>
+    <span>${escape(item.title)}${item.detail ? " · " + escape(appointmentTime(item.detail)) : ""}</span></a>
+    ${!item.read ? '<span class="notice-badge">New</span>' : ""}
+  </li>`,
+    )
+    .join("")}</ul>`;
+}
+
+async function inbox() {
+  if (requireSignIn("Sign in to see your rental reminders.")) return;
+  const items = await api("/api/notifications");
+  if (location.hash !== "#notifications" || !user) return;
+  $("#main").innerHTML = `<section class="dashboard"><h1>Notifications</h1>
+    <p>In-app rental updates refresh while this page is open.</p>
+    <p class="fine">Updates appear here only. Email and push delivery are unavailable.</p>
+    <button class="outline" id="refresh-inbox">Refresh notifications</button>
+    ${items.length ? notificationList(items) : '<p class="empty">You’re caught up.</p>'}</section>`;
+  $("#refresh-inbox").onclick = () => inbox().catch((e) => toast(e.message));
+}
+
+async function supportPage() {
+  if (requireSignIn("Sign in to view and manage cases for your rentals."))
+    return;
+  const cases = await api("/api/support");
+  if (location.hash !== "#support" || !user) return;
+  function caseList(title, entries) {
+    return `<h2>${title}</h2>${
+      entries.length
+        ? `<ul class="updates-list">${entries
+            .map(
+              (issue) => `<li>
+      <a href="${taskHref(issue.booking_id, "support", issue.id)}"><strong>${issueKinds[issue.kind]} · ${issueStatuses[issue.status]}</strong>
+      <span>${escape(issue.title)} · Rental #${issue.booking_id} · Reported by ${issue.reporter} · ${recordedTime(issue.created_at)}</span></a></li>`,
+            )
+            .join("")}</ul>`
+        : '<p class="empty">No cases here.</p>'
+    }`;
+  }
+  $("#main").innerHTML =
+    `<section class="dashboard"><h1>Dispute Resolution Center</h1>
+    <p>Open a case to review evidence and history, discuss next steps, or accept a proposed resolution. To file a new case, open the rental record.</p>
+    <a href="#dashboard">Go to My rentals</a>
+    ${caseList(
+      "Open cases",
+      cases.filter((issue) => issue.status !== "resolved"),
+    )}
+    ${caseList(
+      "Resolved cases",
+      cases.filter((issue) => issue.status === "resolved"),
+    )}</section>`;
+}
+
+function bookingCard(b, renting) {
+  const appointments = ["pickup", "return"]
+    .map((phase) => {
+      const slot = b.schedule[phase];
+      if (!slot.confirmed && !slot.proposal) return "";
+      const label = phase === "pickup" ? "Pickup" : "Return";
+      return `<li>${label} · ${slot.confirmed ? appointmentTime(slot.confirmed.appointment_at) + " · Confirmed" : "Awaiting confirmation"}${slot.confirmed && slot.proposal ? " · Change proposed" : ""}</li>`;
+    })
+    .join("");
+  const email = renting ? b.owner_email : b.renter_email;
+  const upcoming = b.status === "approved" && b.stage !== "completed";
+  return `<article class="request" id="booking-card-${b.id}"><div>
+    <span class="status status-${b.status}">${rentalStage(b)}</span>
+    ${b.openIssues ? `<span class="issue-count">${b.openIssues} open ${b.openIssues === 1 ? "issue" : "issues"}</span>` : ""}
+    <h3>${escape(b.title)}</h3>
+    <p>${escape(b.start)} → ${escape(b.end)} · <strong>${money(b.total)}</strong></p>
+    <p>${renting ? "Owner: " + escape(b.owner) : "Renter: " + escape(b.renter)} · ${escape(b.area)}</p>
+    ${upcoming && appointments ? `<ul class="card-appointments">${appointments}</ul>` : ""}
+    <blockquote>${escape(b.message)}</blockquote>
+    ${email ? `<p>${renting ? "Owner" : "Renter"} contact: <a class="contact-link" href="mailto:${encodeURIComponent(email)}">${escape(email)}</a></p>` : ""}
+    ${!renting && upcoming && b.pricing ? `<p class="fine">Expected owner proceeds · ${money(b.pricing.ownerProceeds)}</p>` : ""}
+    </div><div class="request-actions"><button class="outline" data-rental="${b.id}">Rental record</button>
+    ${upcoming ? `<a class="button outline" href="${taskHref(b.id, "coordination")}">Coordinate rental</a>` : ""}
+    ${renting && b.stage === "completed" && !b.archived ? `<a class="button outline" href="#listing/${b.listing_id}" data-repeat>Rent again</a>` : ""}
+    ${!renting && b.status === "pending" ? `<button class="dark" data-booking="${b.id}" data-status="approved">Approve</button><button class="outline" data-booking="${b.id}" data-status="declined">Decline</button>` : ""}
+    ${
+      renting &&
+      b.stage === "reserved" &&
+      b.start >= today() &&
+      ["pending", "approved"].includes(b.status)
+        ? `<button class="outline" data-booking="${b.id}" data-status="cancelled">Cancel request</button>${b.openIssues ? '<small class="fine">Open cases stay active after cancellation.</small>' : ""}`
+        : ""
+    }
+    </div></article>`;
+}
+
+function isHistory(b) {
+  return (
+    ["declined", "cancelled"].includes(b.status) ||
+    b.stage === "completed" ||
+    (b.stage === "reserved" && b.end < today() && !b.openIssues)
   );
 }
+
+function dashboardSection(bookings, label, renting) {
+  const records = bookings.filter((b) => !isHistory(b));
+  return `<h2>${label}</h2><div class="request-list">${records.length ? records.map((b) => bookingCard(b, renting)).join("") : '<div class="empty">No current requests.</div>'}</div>`;
+}
+
+async function dashboard() {
+  if (requireSignIn("Sign in to manage your listings and rental requests."))
+    return;
+  const data = await api("/api/dashboard");
+  if (location.hash !== "#dashboard" || !user) return;
+  const renting = data.bookings.filter((b) => b.renter_id === user.id);
+  const sharing = data.bookings.filter((b) => b.owner_id === user.id);
+  const active = data.bookings.filter((b) => b.stage === "active").length;
+  const expected = sharing
+    .filter((b) => b.status === "approved" && !isHistory(b) && b.pricing)
+    .reduce((sum, b) => sum + b.pricing.ownerProceeds, 0);
+  const actions = data.notifications
+    .filter((item) => item.priority < 3)
+    .slice(0, 4);
+  const overview = `<section class="rental-overview"><h2>Rental timeline</h2><div class="timeline-grid">${dashboardSummary(
+    data.bookings,
+  )
+    .map(
+      ([label, records]) =>
+        `<details><summary><strong>${records.length}</strong> ${label}</summary>${
+          records.length
+            ? records
+                .map(
+                  (b) =>
+                    `<button class="text" data-rental="${b.id}">${escape(b.title)} · ${escape(b.start)} to ${escape(b.end)}</button>`,
+                )
+                .join("")
+            : "<p>None</p>"
+        }</details>`,
+    )
+    .join("")}</div></section>`;
+  const history = data.bookings.filter(isHistory);
+  $("#main").innerHTML = `<section class="dashboard">
+    <div class="results-heading"><h1>Hi, ${escape(user.name.split(" ")[0])}.</h1><button class="outline" id="refresh-dashboard">Refresh rentals</button></div>
+    <section class="rental-overview"><h2>Next actions</h2>
+      ${actions.length ? notificationList(actions) : "<p>No action needed right now.</p>"}
+      <div class="dashboard-links"><a href="#notifications">View notifications</a><a href="#support">View support cases</a></div>
+    </section>
+    <div class="dashboard-stats"><div><strong>${data.listings.length}</strong><span>Your listings</span></div>
+      <div><strong>${active}</strong><span>Active rentals</span></div>
+      <div><strong>${money(expected)}</strong><span>Expected owner proceeds · demo</span></div></div>
+    ${overview}
+    ${dashboardSection(renting, "Your rental requests", true)}
+    ${dashboardSection(sharing, "Requests for your equipment", false)}
+    <div class="results-heading"><h2>Your listings</h2><button class="outline" id="dashboard-list">+ List an item</button></div>
+    <div class="grid">${data.listings.length ? data.listings.map(card).join("") : '<div class="empty">Have equipment to share? Add your first listing.</div>'}</div>
+    <h2>Rental history</h2><div class="request-list">${history.length ? history.map((b) => bookingCard(b, b.renter_id === user.id)).join("") : '<div class="empty">No past rentals yet.</div>'}</div>
+  </section>`;
+  $("#refresh-dashboard").onclick = () =>
+    dashboard().catch((e) => toast(e.message));
+  $("#dashboard-list").onclick = listItem;
+  document.querySelectorAll("[data-item]").forEach((button) => {
+    button.onclick = () => {
+      detailReturn = "#dashboard";
+      location.hash = "listing/" + button.dataset.item;
+    };
+  });
+  document.querySelectorAll("[data-repeat]").forEach((link) => {
+    link.onclick = () => {
+      detailReturn = "#dashboard";
+      repeatDraft = { id: link.hash.slice(9) };
+    };
+  });
+  document.querySelectorAll("[data-rental]").forEach((button) => {
+    button.onclick = () =>
+      openRental(button.dataset.rental, null, null, "#dashboard").catch((e) =>
+        toast(e.message),
+      );
+  });
+  document.querySelectorAll("[data-booking]").forEach((button) => {
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        await send(
+          "/api/bookings/" + button.dataset.booking,
+          { status: button.dataset.status },
+          "PATCH",
+        );
+        await dashboard();
+        toast("Request updated.");
+      } catch (e) {
+        toast(e.message);
+        button.disabled = false;
+      }
+    };
+  });
+}
+
+function rentalRoute() {
+  return /^#rental\/(\d+)\/(overview|coordination|payment|pickup|return|support)(?:\/(\d+))?$/.exec(
+    location.hash,
+  );
+}
+
+function openRental(id, task, caseId, hash) {
+  const selectedUser = user;
+  return rentalRecord(id, {
+    api,
+    send,
+    open,
+    escape,
+    money,
+    today,
+    wireForm,
+    toast,
+    task,
+    caseId,
+    current: () => location.hash === hash && user === selectedUser,
+    refresh: () =>
+      location.hash === "#dashboard" ? dashboard() : Promise.resolve(),
+  });
+}
+
 function listingRoute() {
   const hash = /^#listing\/(\d+)$/.exec(location.hash);
   const path =
@@ -494,13 +657,35 @@ function listingRoute() {
   return hash?.[1] || path?.[1];
 }
 async function route() {
-  const id = listingRoute();
+  const id = listingRoute(),
+    rental = rentalRoute(),
+    hash = location.hash;
+  const current =
+    hash === "#notifications" || hash === "#support"
+      ? hash
+      : hash === "#dashboard" || rental
+        ? "#dashboard"
+        : "#browse";
+  document.querySelectorAll("header nav a").forEach((link) => {
+    if (link.hash === current) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
   try {
-    if (!id && $("#modal").open) $("#modal").close();
-    if (location.hash === "#dashboard") await dashboard();
+    if (!id && !rental && $("#modal").open) $("#modal").close();
+    if (rental) {
+      if (requireSignIn("Sign in to open this rental record.")) return;
+      if (!$("#main").firstElementChild)
+        $("#main").innerHTML =
+          '<section class="dashboard"><h1>My rentals</h1><a href="#dashboard">Back to My rentals</a></section>';
+      await openRental(rental[1], rental[2], rental[3], hash);
+    } else if (hash === "#notifications") await inbox();
+    else if (hash === "#support") await supportPage();
+    else if (hash === "#dashboard") await dashboard();
     else if (id) {
       if (!$("#results") && !$(".dashboard")) void browse();
-      await detail(id);
+      const draft = repeatDraft?.id === id ? { repeat: true } : {};
+      repeatDraft = null;
+      await detail(id, draft);
     } else if (
       !location.hash ||
       location.hash === "#browse" ||
@@ -518,7 +703,13 @@ async function route() {
   }
 }
 $("#modal").addEventListener("close", () => {
-  if (!$("#modal").open && listingRoute()) {
+  if (
+    !$("#modal").open &&
+    rentalRoute() &&
+    $("#modal-content [data-refresh-record]")
+  ) {
+    location.hash = recordReturn;
+  } else if (!$("#modal").open && listingRoute()) {
     history.replaceState(null, "", "/" + detailReturn);
   }
 });
@@ -553,6 +744,20 @@ $("#account-button").onclick = async () => {
     toast(e.message);
   }
 };
+document.addEventListener("click", (event) => {
+  const link = event.target.closest('a[href^="#rental/"]');
+  if (!link) return;
+  if (["#dashboard", "#notifications", "#support"].includes(location.hash))
+    recordReturn = location.hash;
+  if (link.dataset.notice && user)
+    send("/api/notifications/read", { key: link.dataset.notice }).catch(
+      () => {},
+    );
+});
+setInterval(() => {
+  if (user && location.hash === "#notifications" && !document.hidden)
+    inbox().catch(() => {});
+}, 30000);
 window.addEventListener("hashchange", route);
 (async () => {
   try {
