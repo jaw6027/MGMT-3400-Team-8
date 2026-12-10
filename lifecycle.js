@@ -1,14 +1,11 @@
 import { createHash } from "node:crypto";
 import { createCoordination } from "./coordination.js";
-import { rentalPricing } from "./public/pricing.js";
+import { createCommerce } from "./commerce.js";
 
 const conditionItems = ["body", "operation", "accessories"];
 const itemStates = ["good", "issue", "not_applicable"];
 
-export function createLifecycle(
-  db,
-  { fail, text, today, validatePhoto, commissionBps },
-) {
+export function createLifecycle(db, { fail, text, today, validatePhoto }) {
   const columns = new Set(
     db
       .prepare("PRAGMA table_info(bookings)")
@@ -64,6 +61,7 @@ export function createLifecycle(
     CREATE INDEX IF NOT EXISTS events_by_issue ON damage_events(issue_id,id);
   `);
   const coordination = createCoordination(db, { fail, text });
+  const commerce = createCommerce(db);
   const issueKinds = [
     "damage",
     "missing_accessory",
@@ -111,7 +109,6 @@ export function createLifecycle(
       )
       .all(userId, userId, userId);
   }
-  const quote = (equipment) => rentalPricing({ equipment, commissionBps });
   function reports(id, phase) {
     return db
       .prepare(
@@ -171,6 +168,7 @@ export function createLifecycle(
     const approved = b.status === "approved";
     return {
       ...serialize(record),
+      transaction: commerce.transaction(b),
       contact:
         approved && renter_email && owner_email
           ? { owner: owner_email, renter: renter_email }
@@ -211,6 +209,7 @@ export function createLifecycle(
           db.prepare(
             "UPDATE bookings SET payment='demo_paid' WHERE id=? AND payment='unpaid'",
           ).run(b.id);
+          commerce.charge(b);
           break;
         }
         case "report": {
@@ -337,6 +336,7 @@ export function createLifecycle(
           db.prepare("UPDATE bookings SET stage='completed' WHERE id=?").run(
             b.id,
           );
+          commerce.earn(b);
           break;
         }
         default:
@@ -414,7 +414,7 @@ export function createLifecycle(
   }
 
   return {
-    quote,
+    commerce,
     lookup,
     details,
     mutate,

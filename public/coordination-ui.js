@@ -61,6 +61,7 @@ export function coordinationSection(b, escape) {
     return "";
   return `<section class="record-section" id="rental-coordination" tabindex="-1">
     <h3>Rental Coordination Center</h3>
+    ${b.pricing?.fulfillment === "delivery" ? `<p><strong>Owner delivery · ${escape(b.pricing.deliveryArea)}</strong>. Use the pickup appointment for owner drop-off and the return appointment to agree who brings the equipment back. The listed fee covers delivery to the renter only.</p>` : ""}
     <p>Confirm each appointment with the other participant. A proposal or change request leaves the last confirmed plan in effect. Meeting details are visible only to the two participants.</p>
     <div class="appointments">${["pickup", "return"].map((phase) => appointment(b, phase, escape)).join("")}</div>
   </section>`;
@@ -68,7 +69,12 @@ export function coordinationSection(b, escape) {
 
 function appointment(b, phase, escape) {
   const slot = b.schedule[phase];
-  const label = phase === "pickup" ? "Pickup" : "Return";
+  const label =
+    phase === "pickup"
+      ? b.pricing?.fulfillment === "delivery"
+        ? "Delivery drop-off"
+        : "Pickup"
+      : "Return";
   const editable =
     b.status === "approved" &&
     b.end >= new Date().toISOString().slice(0, 10) &&

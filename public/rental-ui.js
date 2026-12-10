@@ -1,3 +1,4 @@
+import { receipt } from "./commerce-ui.js";
 import {
   appointmentInstant,
   coordinationSection,
@@ -62,7 +63,10 @@ export function priceBreakdown(pricing, money, label = "Financial breakdown") {
     ["Protection charges", p.protection],
     ["Other fees", p.other],
     ["Renter transaction total", p.total],
-    ["Owner proceeds", p.ownerProceeds],
+    [
+      "Owner proceeds" + (p.deliveryToOwner ? " including delivery" : ""),
+      p.ownerProceeds,
+    ],
     [`Marketplace commission (${p.commissionBps / 100}%)`, p.commission],
     ["Marketplace revenue", p.revenue],
     ["Direct marketplace cost", p.directCost],
@@ -283,6 +287,22 @@ export async function rentalRecord(
     </section>`;
   }
 
+  function review() {
+    if (b.stage !== "completed") return "";
+    const peerId = b.role === "owner" ? b.renter_id : b.owner_id;
+    return `<section class="record-section" id="rental-review"><h3>Verified rental review</h3>
+      <a href="#profile/${peerId}">View the other participant’s profile</a>
+      ${
+        b.myReview
+          ? `<p>Your review · ${b.myReview.stars} / 5 stars</p>${note(b.myReview.body)}`
+          : `<form id="rental-review-form"><label for="rental-rating">Rating</label><select name="stars" id="rental-rating" required>
+          <option value="">Choose stars</option>${[5, 4, 3, 2, 1].map((stars) => `<option value="${stars}">${stars} / 5 stars</option>`).join("")}
+        </select><label>Written review<textarea name="body" maxlength="1000" required></textarea></label>
+        <p class="fine">Your display name and review are public. Keep private contact or handoff details out of the review.</p>
+        <p class="form-error" role="alert"></p><button type="submit" class="dark">Publish review</button></form>`
+      }</section>`;
+  }
+
   function render() {
     const scroll = dialog.open ? dialog.scrollTop : 0;
     const accepted = b.status === "approved";
@@ -313,11 +333,6 @@ export async function rentalRecord(
           : ""
       }
       <p class="fine">Review the latest confirmations and issue updates. ${action("Refresh record", "refresh", `data-refresh-record="${id}"`)}</p>
-      ${
-        b.pricing
-          ? `<details><summary>Price breakdown · ${money(b.total)}</summary>${priceBreakdown(b.pricing, money)}</details>`
-          : `<p>Original reservation total: <strong>${money(b.total)}</strong>. This reservation predates itemized pricing.</p>`
-      }
       <nav class="record-navigation" aria-label="Rental record">
         <button type="button" class="text" data-rental-jump="coordination">Coordination</button>
         <button type="button" class="text" data-rental-jump="payment">Payment</button>
@@ -326,6 +341,7 @@ export async function rentalRecord(
       </nav>
       ${readiness(b, openIssues, needsIssue)}
       ${coordinationSection(b, escape)}
+      ${b.pricing?.protectionSelected ? '<p class="fine">Demo protection selected. No insurance coverage, damage benefits, or claims are provided.</p>' : ""}
       ${b.contact ? `<p class="rental-contact">Other participant: <a href="mailto:${encodeURIComponent(b.role === "renter" ? b.contact.owner : b.contact.renter)}">${escape(b.role === "renter" ? b.contact.owner : b.contact.renter)}</a></p>` : ""}
       ${b.care_notes ? `<details><summary>Owner’s equipment care notes</summary>${note(b.care_notes)}</details>` : ""}
       <section class="record-section" id="rental-payment" tabindex="-1"><h3>Demonstration payment</h3>
@@ -341,6 +357,7 @@ export async function rentalRecord(
                 : "No payment is due."
       }
         No funds or card details are collected.</p>
+      ${receipt(b, money, b.pricing ? priceBreakdown(b.pricing, money) : "")}
       ${canPay && !demoPaid && b.role === "renter" ? action("Record demo payment", "pay") : ""}
       ${accepted && b.stage === "reserved" && demoPaid && b.start > today() ? `<p>Pickup condition checks open on ${escape(b.start)}.</p>` : ""}</section>
       ${inspection("pickup", pickup)}${inspection("return", returning)}
@@ -358,9 +375,21 @@ export async function rentalRecord(
         ${!openIssues && !needsIssue ? action("Complete rental", "complete") : ""}</section>`
           : ""
       }
+      ${review()}
       <p class="form-error" data-rental-error role="alert"></p>`,
     );
     dialog.scrollTop = scroll;
+    if (root.querySelector("#rental-review-form"))
+      wireForm("#rental-review-form", async (data) => {
+        const myReview = await send(`/api/bookings/${id}/review`, {
+          ...data,
+          stars: Number(data.stars),
+        });
+        b = { ...b, myReview };
+        if (dialog.open && root.querySelector(`[data-refresh-record="${id}"]`))
+          render();
+        toast("Review published.");
+      });
     root.querySelectorAll("[data-rental-jump]").forEach((button) => {
       button.onclick = () => jump(button.dataset.rentalJump);
     });

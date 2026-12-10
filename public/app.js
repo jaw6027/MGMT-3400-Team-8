@@ -4,7 +4,14 @@ import {
   issueStatuses,
   recordedTime,
 } from "./coordination-ui.js";
-import { rentalPricing } from "./pricing.js";
+import { rentalPricing, demoProtectionFee } from "./pricing.js";
+import {
+  financialPage,
+  profilePage,
+  staffPage,
+  staffCasePage,
+  wireForecast,
+} from "./commerce-ui.js";
 import {
   calculator,
   dashboardSummary,
@@ -15,6 +22,7 @@ import {
 
 const $ = (s) => document.querySelector(s);
 let user = null,
+  isAdmin = false,
   categories = [],
   commissionBps = 0,
   listings = [],
@@ -126,6 +134,7 @@ function wireForm(id, handler) {
 }
 function account() {
   $("#account-button").textContent = user ? "Sign out" : "Sign in";
+  $("#staff-link").hidden = !isAdmin;
 }
 function auth(register = false) {
   mode = register ? "register" : "login";
@@ -136,6 +145,7 @@ function auth(register = false) {
   wireForm("#auth-form", async (data) => {
     const result = await send("/api/auth/" + mode, data);
     user = result.user;
+    isAdmin = Boolean(result.isAdmin);
     account();
     if (afterLogin) {
       const next = afterLogin;
@@ -265,8 +275,9 @@ async function detail(id, draft = {}) {
   const min = item.available_from > today() ? item.available_from : today();
   open(
     item.category,
-    `<div class="detail-art"><img class="equipment-photo" src="${escape(artwork(item))}" alt="${escape(item.title)}">${item.demo ? "<small>Sample listing · illustration · class demo</small>" : ""}</div><h2>${escape(item.title)}</h2><p>⌖ ${escape(item.area)} · Listed by ${escape(item.owner)}</p><p class="description">${escape(item.description)}</p>${item.care_notes ? `<section class="availability-box"><h3>Equipment care and safety</h3><p class="record-notes">${escape(item.care_notes)}</p></section>` : ""}<div class="detail-price"><strong>${money(item.price)}</strong> / day <small>Pickup arranged with owner</small></div><section class="availability-box"><h3>Availability</h3><p>${escape(availability(item))}</p>${item.reserved.length ? `<p>Reserved dates (inclusive):</p><ul>${item.reserved.map((r) => `<li>${escape(r.start)} → ${escape(r.end)}</li>`).join("")}</ul>` : "<p>No upcoming approved reservations.</p>"}<small>Requests require owner approval. Dates are checked again when you submit.</small></section><div class="rental-guide"><strong>A clear handoff, every time</strong><p>Confirm pickup and included accessories with the owner after approval. Photograph the condition together and agree on a return time. After approval, record a demo payment and complete the shared pickup and return checklists. The demo offers no coverage.</p></div><button class="text" id="copy-listing">Copy listing link</button><div id="share-address" hidden><label>Public listing link<input type="url" id="listing-url" readonly></label></div>
-  ${owner ? `<div class="owner-tools"><button class="dark" id="edit-listing">Edit listing</button><button class="outline" id="remove-listing">Remove listing</button><a class="button outline" href="#dashboard" id="manage-requests">Manage requests</a></div><p class="fine">Pausing stops new requests. Approved reservations remain in place.</p>` : item.paused || item.overdue || (item.available_until && item.available_until < today()) ? '<div class="empty">This equipment is not accepting requests right now.</div>' : `<form id="booking-form"><div class="field-row"><label>Pickup date<input name="start" type="date" min="${min}" ${item.available_until ? `max="${item.available_until}"` : ""} value="${escape(draft.start || "")}" required></label><label>Return date<input name="end" type="date" min="${min}" ${item.available_until ? `max="${item.available_until}"` : ""} value="${escape(draft.end || "")}" required></label></div><label>Message to owner<textarea name="message" maxlength="1000" placeholder="What are you working on? When can you pick up?" required>${escape(draft.message || "")}</textarea></label><p id="estimate" aria-live="polite">Choose dates to see your estimated total.</p><div id="quote-breakdown"></div><p class="form-error" role="alert"></p><button class="dark full" type="submit">${user ? "Request to rent" : "Sign in to request"} →</button><small class="fine">Up to 30 days. Both pickup and return days are charged. The owner must approve before demo payment is available. Your requested total is saved even if the daily price later changes.</small></form>`}`,
+    `<div class="detail-art"><img class="equipment-photo" src="${escape(artwork(item))}" alt="${escape(item.title)}">${item.demo ? "<small>Sample listing · illustration · class demo</small>" : ""}</div><h2>${escape(item.title)}</h2><p>⌖ ${escape(item.area)} · Listed by <a class="contact-link" href="#profile/${item.owner_id}">${escape(item.owner)}</a></p><p class="description">${escape(item.description)}</p>${item.care_notes ? `<section class="availability-box"><h3>Equipment care and safety</h3><p class="record-notes">${escape(item.care_notes)}</p></section>` : ""}<div class="detail-price"><strong>${money(item.price)}</strong> / day <small>Pickup arranged with owner</small></div><section class="availability-box"><h3>Availability</h3><p>${escape(availability(item))}</p>${item.reserved.length ? `<p>Reserved dates (inclusive):</p><ul>${item.reserved.map((r) => `<li>${escape(r.start)} → ${escape(r.end)}</li>`).join("")}</ul>` : "<p>No upcoming approved reservations.</p>"}<small>Requests require owner approval. Dates are checked again when you submit.</small></section><div class="rental-guide"><strong>A clear handoff, every time</strong><p>Confirm pickup and included accessories with the owner after approval. Photograph the condition together and agree on a return time. After approval, record a demo payment and complete the shared pickup and return checklists. The demo offers no coverage.</p></div><button class="text" id="copy-listing">Copy listing link</button><details id="comparables"><summary>Compare local daily prices</summary><div id="comparison-results" aria-live="polite"></div></details><div id="share-address" hidden><label>Public listing link<input type="url" id="listing-url" readonly></label></div>
+  ${item.delivery_enabled ? `<p class="fine">Owner delivery · ${money(item.delivery_fee)} per reservation · ${escape(item.delivery_areas)}</p>` : ""}
+  ${owner ? `<div class="owner-tools"><button class="dark" id="edit-listing">Edit listing</button><button class="outline" id="remove-listing">Remove listing</button><a class="button outline" href="#dashboard" id="manage-requests">Manage requests</a></div><p class="fine">Pausing stops new requests. Approved reservations remain in place.</p>` : item.paused || item.overdue || (item.available_until && item.available_until < today()) ? '<div class="empty">This equipment is not accepting requests right now.</div>' : `<form id="booking-form"><div class="field-row"><label>Pickup date<input name="start" type="date" min="${min}" ${item.available_until ? `max="${item.available_until}"` : ""} value="${escape(draft.start || "")}" required></label><label>Return date<input name="end" type="date" min="${min}" ${item.available_until ? `max="${item.available_until}"` : ""} value="${escape(draft.end || "")}" required></label></div><label>Message to owner<textarea name="message" maxlength="1000" placeholder="What are you working on? When can you pick up?" required>${escape(draft.message || "")}</textarea></label>${bookingOptions(item, draft)}<p id="estimate" aria-live="polite">Choose dates to see your estimated total.</p><div id="quote-breakdown"></div><p class="form-error" role="alert"></p><button class="dark full" type="submit">${user ? "Request to rent" : "Sign in to request"} →</button><small class="fine">Up to 30 days. Both pickup and return days are charged. The owner must approve before demo payment is available. Your requested total is saved even if the daily price later changes.</small></form>`}`,
   );
   if (draft.repeat && $("#booking-form"))
     $("#booking-form").insertAdjacentHTML(
@@ -304,8 +315,43 @@ async function detail(id, draft = {}) {
       });
     };
   }
+  const comparison = $("#comparables");
+  comparison.ontoggle = async () => {
+    const results = comparison.querySelector("#comparison-results");
+    if (!comparison.open || results.dataset.loaded) return;
+    try {
+      const data = await api("/api/listings/" + item.id + "/comparable");
+      results.innerHTML = data.count
+        ? `<p>Median of ${data.count} matching listing${data.count === 1 ? "" : "s"} in this category and area · <strong>${money(data.median)} / day</strong></p>
+        <ul>${data.matches.map((listing) => `<li><a href="#listing/${listing.id}">${escape(listing.title)}</a> · ${money(listing.price)} / day${listing.demo ? " · Demo listing" : ""}</li>`).join("")}</ul>
+        <p class="fine">Daily equipment prices only. Availability and add-ons vary.</p>`
+        : "<p>No comparable listings in this category and area yet.</p>";
+      results.dataset.loaded = "true";
+    } catch (e) {
+      results.textContent = e.message;
+    }
+  };
   const form = $("#booking-form");
   if (!form) return;
+  function selectedOptions() {
+    const delivery = form.elements.fulfillment?.value === "delivery";
+    return {
+      fulfillment: delivery ? "delivery" : "pickup",
+      deliveryArea: delivery ? form.elements.deliveryArea.value : "",
+      protection: form.elements.protection.checked,
+    };
+  }
+  function quoteFor(days) {
+    const options = selectedOptions();
+    const delivery = options.fulfillment === "delivery" ? item.delivery_fee : 0;
+    return rentalPricing({
+      equipment: days * item.price,
+      commissionBps,
+      delivery,
+      deliveryToOwner: delivery,
+      protection: options.protection ? demoProtectionFee : 0,
+    });
+  }
   function estimate() {
     const start = form.elements.start.value,
       end = form.elements.end.value;
@@ -313,6 +359,14 @@ async function detail(id, draft = {}) {
     const conflict = item.reserved.some(
       (r) => start <= r.end && end >= r.start,
     );
+    const options = selectedOptions();
+    if (form.elements.deliveryArea) {
+      const enabled = options.fulfillment === "delivery";
+      form.elements.deliveryArea.disabled = !enabled;
+      form.elements.deliveryArea.required = enabled;
+      $("#booking-delivery-area").hidden = !enabled;
+    }
+    const quote = quoteFor(days);
     $("#estimate").textContent =
       !Number.isFinite(days) || days < 1
         ? "Choose dates to see your estimated total."
@@ -320,20 +374,18 @@ async function detail(id, draft = {}) {
           ? "Choose a rental of 30 days or fewer."
           : conflict
             ? "These dates overlap an approved reservation. Choose another range."
-            : `${days} day${days === 1 ? "" : "s"} × ${money(item.price)} = ${money(days * item.price)} · demo payment after approval`;
+            : `${days} day${days === 1 ? "" : "s"} × ${money(item.price)} = ${money(days * item.price)} equipment · ${money(quote.total)} total · demo payment after approval`;
     $("#quote-breakdown").innerHTML =
       days > 0 && days <= 30 && !conflict
         ? `<details><summary>See price breakdown</summary>${priceBreakdown(
-            rentalPricing({
-              equipment: days * item.price,
-              commissionBps,
-            }),
+            quote,
             money,
           )}</details>`
         : "";
     form.elements.end.min = start || min;
   }
-  for (const n of ["start", "end"]) form.elements[n].oninput = estimate;
+  form.addEventListener("input", estimate);
+  form.addEventListener("change", estimate);
   estimate();
   wireForm("#booking-form", async (data) => {
     if (!user) {
@@ -341,12 +393,43 @@ async function detail(id, draft = {}) {
       auth();
       return;
     }
-    await send("/api/bookings", { ...data, listingId: item.id });
+    const days = (Date.parse(data.end) - Date.parse(data.start)) / 86400000 + 1;
+    await send("/api/bookings", {
+      ...data,
+      ...selectedOptions(),
+      listingId: item.id,
+      expectedTotal: quoteFor(days).total,
+    });
     $("#modal").close();
     location.hash = "dashboard";
     toast("Request sent! Track the owner’s response in My rentals.");
   });
 }
+function bookingOptions(item, draft) {
+  return `<fieldset><legend>Handoff and extras</legend>
+    ${
+      item.delivery_enabled
+        ? `<label>Fulfillment<select name="fulfillment">
+      <option value="pickup">Pickup · free</option>
+      <option value="delivery" ${draft.fulfillment === "delivery" ? "selected" : ""}>Owner delivery · ${money(item.delivery_fee)}</option>
+    </select></label><label id="booking-delivery-area" hidden>Delivery neighborhood or ZIP<select name="deliveryArea">
+      <option value="">Choose a service area</option>
+      ${item.delivery_areas
+        .split(", ")
+        .map(
+          (area) =>
+            `<option value="${escape(area)}" ${draft.deliveryArea === area ? "selected" : ""}>${escape(area)}</option>`,
+        )
+        .join("")}
+    </select></label><p class="fine">Delivery covers owner drop-off. Agree on the return arrangement in the rental record.</p>`
+        : ""
+    }
+    <label class="checkbox-label"><input name="protection" type="checkbox" ${draft.protection ? "checked" : ""}>
+      Demo protection option · ${money(demoProtectionFee)}</label>
+    <p class="fine">Simulates a separate protection fee. No insurance, damage coverage, reimbursement, or claims are provided.</p>
+  </fieldset>`;
+}
+
 function listItem(item = null) {
   if (!user) {
     afterLogin = () => listItem();
@@ -357,8 +440,22 @@ function listItem(item = null) {
   item = editing ? item : {};
   open(
     editing ? "MANAGE YOUR EQUIPMENT" : "SHARE WHAT YOU HAVE",
-    `<h2>${editing ? "Make your listing work for you." : "Give your gear a second job."}</h2><p>${editing ? "Update details, photos, and when neighbors can rent." : "Add an item your neighbors can request to rent."}</p><form id="listing-form"><label>Item name<input name="title" maxlength="100" value="${escape(item.title || "")}" placeholder="e.g. Electric pressure washer" required></label><div class="field-row"><label>Category<select name="category">${categories.map((c) => `<option ${c === item.category ? "selected" : ""}>${escape(c)}</option>`).join("")}</select></label><label>Daily price ($)<input name="price" type="number" min="1" max="10000" step="0.01" value="${item.price ? item.price / 100 : ""}" required></label></div><label>Neighborhood or ZIP<input name="area" maxlength="80" value="${escape(item.area || "")}" placeholder="Use an area, not your street address" required></label><label>Description & pickup details<textarea name="description" maxlength="2000" placeholder="What’s included, condition, transport needs, and pickup instructions" required>${escape(item.description || "")}</textarea></label><label>Equipment care and safety notes (optional)<textarea name="care_notes" maxlength="1000" placeholder="Setup, safe operation, cleanup or return instructions">${escape(item.care_notes)}</textarea></label><label>Equipment photo (optional)<input id="photo-file" type="file" accept="image/jpeg,image/png,image/webp"></label><small class="fine">JPEG, PNG, or WebP, up to 2 MB. Use a photo you own. Without a photo, a category illustration is displayed.</small><img id="photo-preview" class="photo-preview" src="${escape(artwork(item))}" alt="Listing photo preview"><label class="checkbox-label"><input type="checkbox" name="remove_photo"> Use category illustration instead of uploaded photo</label><fieldset><legend>Availability</legend><div class="field-row"><label>Available from<input name="available_from" type="date" value="${escape(item.available_from || "")}"></label><label>Available until<input name="available_until" type="date" value="${escape(item.available_until || "")}"></label></div><p class="fine">Leave dates blank for flexible availability. Bookings cannot overlap approved rentals. Shortening this window declines pending requests outside it; approved rentals must remain included.</p><label class="checkbox-label"><input name="paused" type="checkbox" ${item.paused ? "checked" : ""}> Pause new rental requests</label></fieldset><p class="form-error" role="alert"></p><button class="dark full" type="submit">${editing ? "Save changes" : "Publish listing"} →</button></form>`,
+    `<h2>${editing ? "Make your listing work for you." : "Give your gear a second job."}</h2><p>${editing ? "Update details, photos, and when neighbors can rent." : "Add an item your neighbors can request to rent."}</p><form id="listing-form"><label>Item name<input name="title" maxlength="100" value="${escape(item.title || "")}" placeholder="e.g. Electric pressure washer" required></label><div class="field-row"><label>Category<select name="category">${categories.map((c) => `<option ${c === item.category ? "selected" : ""}>${escape(c)}</option>`).join("")}</select></label><label>Daily price ($)<input name="price" type="number" min="1" max="10000" step="0.01" value="${item.price ? item.price / 100 : ""}" required></label></div><label>Neighborhood or ZIP<input name="area" maxlength="80" value="${escape(item.area || "")}" placeholder="Use an area, not your street address" required></label><label>Description & pickup details<textarea name="description" maxlength="2000" placeholder="What’s included, condition, transport needs, and pickup instructions" required>${escape(item.description || "")}</textarea></label><label>Equipment care and safety notes (optional)<textarea name="care_notes" maxlength="1000" placeholder="Setup, safe operation, cleanup or return instructions">${escape(item.care_notes)}</textarea></label><label>Equipment photo (optional)<input id="photo-file" type="file" accept="image/jpeg,image/png,image/webp"></label><small class="fine">JPEG, PNG, or WebP, up to 2 MB. Use a photo you own. Without a photo, a category illustration is displayed.</small><img id="photo-preview" class="photo-preview" src="${escape(artwork(item))}" alt="Listing photo preview"><label class="checkbox-label"><input type="checkbox" name="remove_photo"> Use category illustration instead of uploaded photo</label><fieldset><legend>Owner delivery</legend>
+  <label class="checkbox-label"><input type="checkbox" name="delivery_enabled" ${item.delivery_enabled ? "checked" : ""}> Offer owner delivery</label>
+  <div id="owner-delivery-fields"><label>Flat delivery fee ($)<input type="number" name="delivery_fee" min="0" max="1000" step="0.01" value="${item.delivery_enabled ? item.delivery_fee / 100 : ""}"></label>
+  <label>Delivery neighborhoods or ZIP codes<input name="delivery_areas" maxlength="300" placeholder="Campus area, 12345" value="${escape(item.delivery_areas)}"></label>
+  <small class="fine">Separate service areas with commas. Set a single fee for dropping off the equipment.</small></div></fieldset><fieldset><legend>Availability</legend><div class="field-row"><label>Available from<input name="available_from" type="date" value="${escape(item.available_from || "")}"></label><label>Available until<input name="available_until" type="date" value="${escape(item.available_until || "")}"></label></div><p class="fine">Leave dates blank for flexible availability. Bookings cannot overlap approved rentals. Shortening this window declines pending requests outside it; approved rentals must remain included.</p><label class="checkbox-label"><input name="paused" type="checkbox" ${item.paused ? "checked" : ""}> Pause new rental requests</label></fieldset><p class="form-error" role="alert"></p><button class="dark full" type="submit">${editing ? "Save changes" : "Publish listing"} →</button></form>`,
   );
+  const deliveryToggle = $("#listing-form").elements.delivery_enabled;
+  function deliveryControls() {
+    const fields = $("#owner-delivery-fields");
+    fields.hidden = !deliveryToggle.checked;
+    fields.querySelectorAll("input").forEach((input) => {
+      input.disabled = !deliveryToggle.checked;
+    });
+  }
+  deliveryToggle.onchange = deliveryControls;
+  deliveryControls();
   let photo = item.photo || "",
     readingPhoto = false;
   $("#photo-file").onchange = async (e) => {
@@ -400,6 +497,7 @@ function listItem(item = null) {
         ...data,
         photo: form.elements.remove_photo.checked ? "" : photo,
         paused: form.elements.paused.checked,
+        delivery_enabled: form.elements.delivery_enabled.checked,
       },
       editing ? "PATCH" : "POST",
     );
@@ -493,7 +591,12 @@ function bookingCard(b, renting) {
     .map((phase) => {
       const slot = b.schedule[phase];
       if (!slot.confirmed && !slot.proposal) return "";
-      const label = phase === "pickup" ? "Pickup" : "Return";
+      const label =
+        phase === "pickup"
+          ? b.pricing?.fulfillment === "delivery"
+            ? "Delivery"
+            : "Pickup"
+          : "Return";
       return `<li>${label} · ${slot.confirmed ? appointmentTime(slot.confirmed.appointment_at) + " · Confirmed" : "Awaiting confirmation"}${slot.confirmed && slot.proposal ? " · Change proposed" : ""}</li>`;
     })
     .join("");
@@ -573,7 +676,7 @@ async function dashboard() {
     <div class="results-heading"><h1>Hi, ${escape(user.name.split(" ")[0])}.</h1><button class="outline" id="refresh-dashboard">Refresh rentals</button></div>
     <section class="rental-overview"><h2>Next actions</h2>
       ${actions.length ? notificationList(actions) : "<p>No action needed right now.</p>"}
-      <div class="dashboard-links"><a href="#notifications">View notifications</a><a href="#support">View support cases</a></div>
+      <div class="dashboard-links"><a href="#notifications">View notifications</a><a href="#support">View support cases</a><a href="#finances">Transactions and earnings</a>${isAdmin ? "" : `<a href="#profile/${user.id}">My profile</a>`}</div>
     </section>
     <div class="dashboard-stats"><div><strong>${data.listings.length}</strong><span>Your listings</span></div>
       <div><strong>${active}</strong><span>Active rentals</span></div>
@@ -650,6 +753,68 @@ function openRental(id, task, caseId, hash) {
   });
 }
 
+async function financesPage() {
+  if (requireSignIn("Sign in to view your transactions.")) return;
+  const data = await api("/api/finances");
+  if (location.hash !== "#finances" || !user) return;
+  $("#main").innerHTML = financialPage(data, { escape, money, taskHref });
+  wireForecast(data, $("#main"), money);
+}
+
+async function showProfile(id) {
+  const profile = await api("/api/profiles/" + id);
+  if (location.hash !== "#profile/" + id) return;
+  const own = user?.id === profile.id;
+  $("#main").innerHTML = profilePage(profile, own, user?.id, escape);
+  if (own)
+    wireForm("#profile-form", async (data) => {
+      await send("/api/profile", data, "PATCH");
+      await showProfile(id);
+      toast("Profile updated.");
+    });
+  $("#main")
+    .querySelectorAll("[data-review-report]")
+    .forEach((form) => {
+      wireForm("#" + form.id, async (data) => {
+        await send(`/api/reviews/${form.dataset.reviewReport}/report`, data);
+        const message = document.createElement("p");
+        message.textContent = "Report submitted for staff review.";
+        form.closest("details").replaceWith(message);
+      });
+    });
+}
+
+async function showStaff(caseId) {
+  if (requireSignIn("Sign in with your authorized staff account.")) return;
+  const hash = caseId ? "#staff-case/" + caseId : "#staff";
+  const endpoint = caseId
+    ? "/api/admin/cases/" + caseId
+    : "/api/admin/overview";
+  const data = await api(endpoint);
+  if (location.hash !== hash || !user) return;
+  $("#main").innerHTML = caseId
+    ? staffCasePage(data, escape)
+    : staffPage(data, { escape, money });
+  if (caseId)
+    wireForm("#staff-case-form", async (body) => {
+      await send(endpoint, body);
+      await showStaff(caseId);
+      toast("Staff update saved.");
+    });
+  $("#main")
+    .querySelectorAll("[data-review-moderate]")
+    .forEach((form) => {
+      wireForm("#" + form.id, async (body) => {
+        await send(
+          "/api/admin/review-reports/" + form.dataset.reviewModerate,
+          body,
+        );
+        await showStaff();
+        toast("Review decision saved.");
+      });
+    });
+}
+
 function listingRoute() {
   const hash = /^#listing\/(\d+)$/.exec(location.hash);
   const path =
@@ -678,7 +843,11 @@ async function route() {
         $("#main").innerHTML =
           '<section class="dashboard"><h1>My rentals</h1><a href="#dashboard">Back to My rentals</a></section>';
       await openRental(rental[1], rental[2], rental[3], hash);
-    } else if (hash === "#notifications") await inbox();
+    } else if (hash === "#finances") await financesPage();
+    else if (/^#profile\/\d+$/.test(hash)) await showProfile(hash.slice(9));
+    else if (hash === "#staff") await showStaff();
+    else if (/^#staff-case\/\d+$/.test(hash)) await showStaff(hash.slice(12));
+    else if (hash === "#notifications") await inbox();
     else if (hash === "#support") await supportPage();
     else if (hash === "#dashboard") await dashboard();
     else if (id) {
@@ -737,6 +906,7 @@ $("#account-button").onclick = async () => {
   try {
     await send("/api/logout", {});
     user = null;
+    isAdmin = false;
     account();
     await route();
     toast("Signed out.");
@@ -747,7 +917,11 @@ $("#account-button").onclick = async () => {
 document.addEventListener("click", (event) => {
   const link = event.target.closest('a[href^="#rental/"]');
   if (!link) return;
-  if (["#dashboard", "#notifications", "#support"].includes(location.hash))
+  if (
+    ["#dashboard", "#notifications", "#support", "#finances"].includes(
+      location.hash,
+    )
+  )
     recordReturn = location.hash;
   if (link.dataset.notice && user)
     send("/api/notifications/read", { key: link.dataset.notice }).catch(
@@ -763,6 +937,7 @@ window.addEventListener("hashchange", route);
   try {
     const data = await api("/api/me");
     user = data.user;
+    isAdmin = Boolean(data.isAdmin);
     categories = data.categories;
     commissionBps = data.commissionBps;
     account();

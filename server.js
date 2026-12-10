@@ -9,6 +9,8 @@ import {
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { bookingQuote, deliveryFields } from "./commerce.js";
+import { createTrust } from "./trust.js";
 import { createLifecycle } from "./lifecycle.js";
 
 export const categories = [
@@ -109,6 +111,7 @@ function listingFields(b) {
     until,
     b.paused ? 1 : 0,
     b.care_notes ? text(b.care_notes, "Equipment care notes", 1000) : "",
+    ...deliveryFields(b, fail, text),
   ];
 }
 function unavailable(listing, start, end) {
@@ -126,6 +129,12 @@ function text(value, label, max = 200) {
 }
 export function createApp(
   filename = process.env.DATABASE_PATH || "data/marketplace.sqlite",
+  {
+    admin = {
+      email: process.env.NEIGHBORRENT_ADMIN_EMAIL,
+      password: process.env.NEIGHBORRENT_ADMIN_PASSWORD,
+    },
+  } = {},
 ) {
   if (filename !== ":memory:")
     mkdirSync(path.dirname(filename), { recursive: true });
@@ -149,6 +158,9 @@ export function createApp(
     ["paused", "INTEGER NOT NULL DEFAULT 0"],
     ["archived", "INTEGER NOT NULL DEFAULT 0"],
     ["care_notes", "TEXT NOT NULL DEFAULT ''"],
+    ["delivery_enabled", "INTEGER NOT NULL DEFAULT 0"],
+    ["delivery_fee", "INTEGER NOT NULL DEFAULT 0"],
+    ["delivery_areas", "TEXT NOT NULL DEFAULT ''"],
   ]) {
     if (!columns.has(name))
       db.exec(`ALTER TABLE listings ADD COLUMN ${name} ${type}`);
@@ -167,7 +179,6 @@ export function createApp(
     text,
     today,
     validatePhoto,
-    commissionBps,
   });
   if (
     process.env.SEED_DEMO !== "false" &&
@@ -249,6 +260,7 @@ export function createApp(
     ])
       add.run(...row);
   }
+  const trust = createTrust(db, { fail, text, passwordHash, matches, admin });
   const app = express();
   app.disable("x-powered-by");
   app.use(express.json({ limit: "3mb" }));
@@ -313,7 +325,12 @@ export function createApp(
     next();
   });
   app.get("/api/me", (req, res) =>
-    res.json({ user: req.user || null, categories, commissionBps }),
+    res.json({
+      user: req.user || null,
+      categories,
+      commissionBps,
+      isAdmin: trust.isAdmin(req.user),
+    }),
   );
   app.post("/api/auth/register", (req, res) => {
     const name = text(req.body.name, "Name", 80),
@@ -326,7 +343,10 @@ export function createApp(
       password.length > 128
     )
       fail("Use a password between 10 and 128 characters.");
-    if (db.prepare("SELECT id FROM users WHERE email=?").get(email))
+    if (
+      trust.reservedEmail(email) ||
+      db.prepare("SELECT id FROM users WHERE email=?").get(email)
+    )
       fail("An account with this email already exists.");
     const { lastInsertRowid: id } = db
       .prepare("INSERT INTO users(name,email,password) VALUES(?,?,?)")
@@ -341,7 +361,10 @@ export function createApp(
     if (!user || !matches(password, user.password))
       fail("Email or password is incorrect.", 401);
     session(res, user.id);
-    res.json({ user: { id: user.id, name: user.name, email: user.email } });
+    res.json({
+      user: { id: user.id, name: user.name, email: user.email },
+      isAdmin: trust.isAdmin(user),
+    });
   });
   app.post("/api/logout", (req, res) => {
     const token = req.headers.cookie
@@ -419,11 +442,33 @@ export function createApp(
       .all(item.id, today());
     res.json({ ...item, reserved, overdue: Boolean(overdue.get(item.id)) });
   });
+  app.get("/api/listings/:id/comparable", (req, res) => {
+    const item = db
+      .prepare(
+        "SELECT id,category,area FROM listings WHERE id=? AND archived=0",
+      )
+      .get(req.params.id);
+    if (!item) fail("Listing not found.", 404);
+    const matches = db
+      .prepare(
+        `SELECT id,title,area,price,demo FROM listings
+      WHERE category=? AND area=? COLLATE NOCASE AND id<>? AND paused=0 AND archived=0
+      AND (available_until='' OR available_until>=?) ORDER BY price,id`,
+      )
+      .all(item.category, item.area, item.id, today());
+    const middle = Math.floor(matches.length / 2);
+    const median = !matches.length
+      ? null
+      : matches.length % 2
+        ? matches[middle].price
+        : Math.round((matches[middle - 1].price + matches[middle].price) / 2);
+    res.json({ count: matches.length, median, matches: matches.slice(0, 6) });
+  });
   app.post("/api/listings", auth, (req, res) => {
     const values = listingFields(req.body);
     const result = db
       .prepare(
-        "INSERT INTO listings(owner_id,title,category,area,price,description,photo,available_from,available_until,paused,care_notes) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO listings(owner_id,title,category,area,price,description,photo,available_from,available_until,paused,care_notes,delivery_enabled,delivery_fee,delivery_areas) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
       )
       .run(req.user.id, ...values);
     res
@@ -447,6 +492,8 @@ export function createApp(
         ...item,
         price: item.price / 100,
         paused: !!item.paused,
+        delivery_enabled: !!item.delivery_enabled,
+        delivery_fee: item.delivery_fee / 100,
         ...req.body,
       });
     const from = values[6],
@@ -465,7 +512,7 @@ export function createApp(
     db.exec("BEGIN IMMEDIATE");
     try {
       db.prepare(
-        "UPDATE listings SET title=?,category=?,area=?,price=?,description=?,photo=?,available_from=?,available_until=?,paused=?,care_notes=? WHERE id=?",
+        "UPDATE listings SET title=?,category=?,area=?,price=?,description=?,photo=?,available_from=?,available_until=?,paused=?,care_notes=?,delivery_enabled=?,delivery_fee=?,delivery_areas=? WHERE id=?",
       ).run(...values, item.id);
       db.prepare(
         "UPDATE bookings SET status='declined' WHERE listing_id=? AND status='pending' AND ((?<>'' AND start<?) OR (?<>'' AND end>?))",
@@ -531,7 +578,12 @@ export function createApp(
     )
       fail("You already requested these dates.", 409);
     const message = text(b.message, "Message to owner", 1000);
-    const pricing = lifecycle.quote(days * listing.price);
+    const pricing = bookingQuote(listing, b, days, commissionBps, fail);
+    if (b.expectedTotal !== undefined && b.expectedTotal !== pricing.total)
+      fail(
+        "Pricing changed. Reopen the listing and review the current total.",
+        409,
+      );
     const result = db
       .prepare(
         "INSERT INTO bookings(listing_id,renter_id,start,end,total,message,quote) VALUES(?,?,?,?,?,?,?)",
@@ -583,6 +635,10 @@ export function createApp(
       ),
     });
   });
+  app.get("/api/finances", auth, (req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.json(lifecycle.commerce.ownerView(req.user.id, commissionBps, today()));
+  });
   app.get("/api/notifications", auth, (req, res) => {
     res.set("Cache-Control", "no-store");
     res.json(
@@ -603,22 +659,63 @@ export function createApp(
     lifecycle.coordination.read(req.user.id, key);
     res.json({ ok: true });
   });
+  app.get("/api/profiles/:id", (req, res) =>
+    res.json(trust.profile(req.params.id)),
+  );
+  app.patch("/api/profile", auth, (req, res) =>
+    res.json(trust.saveBio(req.user.id, req.body?.bio)),
+  );
+  app.post("/api/reviews/:id/report", auth, (req, res) => {
+    trust.reportReview(req.params.id, req.user.id, req.body ?? {});
+    res.status(201).json({ ok: true });
+  });
+  app.post("/api/bookings/:id/review", auth, (req, res) => {
+    const booking = lifecycle.lookup(req.params.id, req.user.id);
+    res
+      .status(201)
+      .json(trust.writeReview(booking, req.user.id, req.body ?? {}));
+  });
+  app.use("/api/admin", auth, (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    if (!trust.isAdmin(req.user))
+      fail("Authorized staff access is required.", 403);
+    next();
+  });
+  app.get("/api/admin/overview", (req, res) => {
+    res.json({
+      business: lifecycle.commerce.business(),
+      cases: trust.staffQueue(),
+      reviewReports: trust.moderationQueue(),
+    });
+  });
+  app.get("/api/admin/cases/:id", (req, res) =>
+    res.json(trust.staffCase(req.params.id)),
+  );
+  app.post("/api/admin/cases/:id", (req, res) =>
+    res.json(trust.staffUpdate(req.params.id, req.user.id, req.body ?? {})),
+  );
+  app.post("/api/admin/review-reports/:id", (req, res) => {
+    trust.moderate(req.params.id, req.user.id, req.body ?? {});
+    res.json({ ok: true });
+  });
   app.get("/api/support", auth, (req, res) => {
     res.set("Cache-Control", "no-store");
     res.json(lifecycle.supportQueue(req.user.id));
   });
   app.get("/api/bookings/:id/lifecycle", auth, (req, res) => {
     res.set("Cache-Control", "no-store");
-    res.json(
-      lifecycle.details(
+    res.json({
+      ...lifecycle.details(
         lifecycle.lookup(req.params.id, req.user.id),
         req.user.id,
       ),
-    );
+      myReview: trust.written(Number(req.params.id), req.user.id),
+    });
   });
   app.post("/api/bookings/:id/lifecycle", auth, (req, res) => {
     res.set("Cache-Control", "no-store");
-    res.json(lifecycle.mutate(req.params.id, req.user.id, req.body || {}));
+    const record = lifecycle.mutate(req.params.id, req.user.id, req.body || {});
+    res.json({ ...record, myReview: trust.written(record.id, req.user.id) });
   });
   app.patch("/api/bookings/:id", auth, (req, res) => {
     db.exec("BEGIN IMMEDIATE");
@@ -674,6 +771,7 @@ export function createApp(
       db.prepare(
         "UPDATE bookings SET status=?,payment=?,approved_at=CASE WHEN ?='approved' THEN CURRENT_TIMESTAMP ELSE approved_at END WHERE id=?",
       ).run(status, payment, status, b.id);
+      if (status === "cancelled") lifecycle.commerce.cancel(b);
       db.exec("COMMIT");
       res.json({ ok: true });
     } catch (error) {

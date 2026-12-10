@@ -62,11 +62,23 @@ Owners can add or edit equipment from **My rentals**. Leave dates empty for flex
 
 **Copy listing link** exposes a public `/listings/ID` URL with the latest equipment details, photo, price, and availability. Existing `/#listing/ID` links still work. The host must be reachable by the recipient. Removed listings no longer open. An overdue item blocks new requests until it is returned.
 
-## Pricing and contribution
+## Pricing, receipts, and earnings
 
-The booking stores an immutable server-calculated quote in integer cents. The owner and renter see the same breakdown. Commission is deducted from the equipment value, so changing the percentage changes the owner’s proceeds and marketplace revenue without changing the renter total. Set `MARKETPLACE_COMMISSION_BPS` at startup to change the default for new requests. The default is 1200 basis points (12%). Prior requests retain their saved quote, and older reservations retain their original total.
+New bookings store an immutable server-calculated quote in integer cents. Commission is deducted from the equipment value. Set `MARKETPLACE_COMMISSION_BPS` at startup to change the rate for new requests. The default is 1200 basis points (12%). Saved booking quotes keep their original rates and options.
 
-Use **Fee calculator** to compare rates, delivery, protection, other pass-through fees, and direct transaction costs. Transaction total is equipment value plus pass-through fees. Marketplace revenue is commission. Contribution is marketplace revenue minus the entered direct marketplace cost. Delivery, protection, and other fees are modeled in the calculator. Current reservations charge no such fees and provide no coverage.
+Owners can enable delivery, set a flat drop-off fee, and list supported neighborhoods or ZIP codes. Renters choose pickup or delivery when available. The owner receives the delivery fee in the simulated allocation. Both parties arrange the drop-off and return in the rental record. The $3 optional demo protection entry models a separate charge and provides no insurance, claims, or reimbursements. The calculator still supports standalone delivery, protection, and direct-cost scenarios.
+
+Approval enables a simulated charge. Eligible cancellation after the charge records one full simulated refund and frees the reserved dates. Cancellation before payment records no refund. Completion makes the owner proceeds eligible for a demonstration payout after both return checks and issue resolution. No funds or card details are handled. A receipt connects the quote with charge, refund, cancellation, and earnings events. Historical demo entries are imported without inventing event times or missing fee breakdowns.
+
+Open **Transactions and earnings** in **My rentals** for itemized records, expected and earned owner proceeds, completed and upcoming rentals, popular equipment, and monthly performance. The owner forecast applies a chosen occupancy percentage to currently free days over 30 days. The listing price comparison uses active listings with the same category and area, marks sample listings, and compares daily equipment prices.
+
+## Ratings and staff tools
+
+After completion, each renter and owner may leave one star rating and written review for the other participant. Public profiles show display names, optional bios, verified rental reviews, and completed counts by role. A verified review confirms participation in a completed rental. Signed-in users can report a review for staff moderation.
+
+To enable the restricted staff view, supply `NEIGHBORRENT_ADMIN_EMAIL` and `NEIGHBORRENT_ADMIN_PASSWORD` through the deployment environment. Use a dedicated, unused email and a strong unique password of at least 16 characters. The app provisions a separate staff account and rejects attempts to use an existing customer account. Both settings are required and should be supplied through secure configuration. The browser suite uses a temporary staff account against an isolated database.
+
+The **Staff** view separates completed rental transaction value from commission revenue, pass-through charges, owner proceeds, and estimated contribution. It also shows refunds and repeat-renter activity. Staff can review submitted evidence, add private investigation notes and internal proposals, flag cases for further attention, and moderate reported reviews. Staff neither determines fault nor changes the rental closure gate or applies charges. The queue records escalation for follow-up. It has no outbound staff alerting.
 
 ## Validation
 
@@ -75,12 +87,14 @@ npm test
 npm run test:browser
 ```
 
-Tests use isolated SQLite databases and cover existing reservations and listing management, additive migrations, fee calculations, demo payments and cancellation, scheduling and history, private reminders and evidence, overdue holds, disputed issues, and completion. Browser workflows also exercise owner edits and share links in a clean context, renter sign-in and draft recovery, project filters, the calculator, task links, readiness, repeat rentals, and two-sided pickup and return. Browser checks use Chromium at `/usr/bin/chromium` and save screenshots in `/workspace/artifacts` in the class cloud environment.
+Tests use isolated SQLite databases and cover existing reservations and listing management, additive migrations, fee calculations, demo charges and refunds, delivery and protection, verified reviews, staff authorization, scheduling and history, private reminders and evidence, overdue holds, disputed issues, and completion. Browser workflows also exercise owner edits and share links in a clean context, renter sign-in and draft recovery, project filters, the calculator, task links, readiness, repeat rentals, and two-sided pickup and return. Browser checks use Chromium at `/usr/bin/chromium` and save screenshots in `/workspace/artifacts` in the class cloud environment.
 
 Open [the customer validation workbook](validation/two-sided-customer-validation.xlsx) to collect interviews separately for students, homeowners, and equipment owners. Use **Open Questions** for pending follow-up. The project contains no verified interview responses to prefill.
 
 ## Current scope
 
-This is a single-server class prototype. Appointments store a shared UTC time and show a local equivalent. Support cases are resolved by the rental participants. No real payment processing, payouts, refunds, delivery, insurance, deposits, or third-party dispute mediation are configured. Availability uses inclusive dates and UTC day boundaries. Photos are stored in SQLite, with one optional image per listing and one per participant at each handoff, and one per support case.
+This is a single-server class prototype. Appointments store a shared UTC time and show a local equivalent. Support cases are resolved by the rental participants. Owner-coordinated delivery is available on eligible listings. Real payments, payouts, refunds, automated dispatch, insurance, deposits, outbound notifications, and third-party dispute mediation remain outside this prototype. Availability uses inclusive dates and UTC day boundaries. Photos are stored in SQLite, with one optional image per listing and one per participant at each handoff, and one per support case.
 
 For a public deployment, configure HTTPS, durable database backups, account recovery and verification, and a dispute and abuse response process. Use `NODE_ENV=production` behind HTTPS for secure session cookies. Use `SEED_DEMO=false` with a new database to omit the shared demo accounts.
+
+For a future Stripe Connect integration, use hosted checkout and onboarding. Store provider event IDs and payment, refund, and transfer references alongside booking references. Verify webhook signatures, handle duplicate and out-of-order events, reconcile provider balances, and keep transfer eligibility tied to completed rentals. Define the dispute and refund policy and verify the provider account configuration before enabling live mode.
