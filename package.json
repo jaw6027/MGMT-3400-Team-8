@@ -7,7 +7,8 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "test": "node --test",
-    "test:browser": "node scripts/browser-check.mjs && node scripts/owner-browser-check.mjs && node scripts/rental-browser-check.mjs && node scripts/commerce-browser-check.mjs && node scripts/operations-browser-check.mjs"
+    "test:browser": "node scripts/browser-check.mjs && node scripts/owner-browser-check.mjs && node scripts/rental-browser-check.mjs && node scripts/commerce-browser-check.mjs && node scripts/operations-browser-check.mjs && node scripts/launch-browser-check.mjs",
+    "demo:prepare": "node scripts/prepare-demo.mjs"
   },
   "engines": {
     "node": ">=24"

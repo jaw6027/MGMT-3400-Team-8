@@ -107,7 +107,11 @@ export function verifyStripeEvent(raw, header, secret, now = Date.now()) {
   }
 }
 
-export function createPayments(db, { provider, fail, today }) {
+const reservationDeadline = (end) => Date.parse(end + "T00:00:00Z") + 86400000;
+const checkoutExpiry = (created, end) =>
+  Math.floor(Math.min(reservationDeadline(end), created + 23 * 3600000) / 1000);
+
+export function createPayments(db, { provider, fail, today, onLateCharge }) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS checkout_attempts(
       ref TEXT PRIMARY KEY, booking_id INTEGER NOT NULL REFERENCES bookings(id),
@@ -174,6 +178,8 @@ export function createPayments(db, { provider, fail, today }) {
       state: a?.state ?? null,
       refund: a?.refund_state ?? null,
       fee: a?.fee ?? null,
+      charged: a?.state === "paid" ? b.total : 0,
+      refunded: a?.refund_state === "succeeded" ? b.total : 0,
       payout:
         (a && transferFor.get(a.ref)?.state) ??
         (b.payment === "stripe_test_paid" && b.stage === "completed"
@@ -211,10 +217,16 @@ export function createPayments(db, { provider, fail, today }) {
         fail("This reservation is not eligible for checkout.", 409);
       let a = newest.get(b.id);
       if (!active(a)) {
+        const created = Date.now();
+        if (checkoutExpiry(created, b.end) * 1000 - created < 31 * 60000)
+          fail(
+            "Too little time remains in this reservation for Stripe test checkout.",
+            409,
+          );
         const ref = randomUUID();
         db.prepare(
           "INSERT INTO checkout_attempts(ref,booking_id,created) VALUES(?,?,?)",
-        ).run(ref, b.id, Date.now());
+        ).run(ref, b.id, created);
         a = byRef.get(ref);
       } else if (!a.session_id && Date.now() - a.created >= retryWindow) {
         fail("Checkout requires staff reconciliation before retry.", 409);
@@ -228,6 +240,7 @@ export function createPayments(db, { provider, fail, today }) {
       idempotency: "nr-checkout-" + a.ref,
       fields: {
         mode: "payment",
+        expires_at: String(checkoutExpiry(a.created, b.end)),
         success_url: back,
         cancel_url: back,
         "payment_method_types[0]": "card",
@@ -297,6 +310,8 @@ export function createPayments(db, { provider, fail, today }) {
         active(a) &&
         b.status === "approved" &&
         b.payment === "unpaid" &&
+        Number.isSafeInteger(event.created) &&
+        event.created > 0 &&
         object.payment_status === "paid" &&
         object.amount_total === b.total &&
         object.currency === "usd" &&
@@ -305,9 +320,19 @@ export function createPayments(db, { provider, fail, today }) {
         db.prepare(
           `UPDATE checkout_attempts SET session_id=?,intent_id=?,state='paid',updated_at=CURRENT_TIMESTAMP WHERE ref=?`,
         ).run(object.id, object.payment_intent, a.ref);
-        db.prepare(
-          "UPDATE bookings SET payment='stripe_test_paid' WHERE id=?",
-        ).run(b.id);
+        if (event.created * 1000 >= reservationDeadline(b.end)) {
+          db.prepare(
+            "UPDATE checkout_attempts SET refund_state='queued' WHERE ref=?",
+          ).run(a.ref);
+          db.prepare(
+            "UPDATE bookings SET status='cancelled',payment='stripe_test_refund_pending' WHERE id=?",
+          ).run(b.id);
+          onLateCharge(b);
+        } else {
+          db.prepare(
+            "UPDATE bookings SET payment='stripe_test_paid' WHERE id=?",
+          ).run(b.id);
+        }
       } else if (
         event.type === "checkout.session.expired" &&
         sessionMatches &&
@@ -427,8 +452,17 @@ export function createPayments(db, { provider, fail, today }) {
     const session = await provider.request(
       "checkout/sessions/" + encodeURIComponent(a.session_id),
     );
+    const { total } = db
+      .prepare("SELECT total FROM bookings WHERE id=?")
+      .get(id);
+    const sessionMatches =
+      session.id === a.session_id &&
+      session.metadata?.nr_ref === a.ref &&
+      session.currency === "usd" &&
+      session.amount_total === total &&
+      (!a.intent_id || session.payment_intent === a.intent_id);
     let fee = null;
-    if (a.intent_id) {
+    if (a.intent_id && sessionMatches) {
       const intent = await provider.request(
         "payment_intents/" +
           encodeURIComponent(a.intent_id) +
@@ -459,7 +493,12 @@ export function createPayments(db, { provider, fail, today }) {
         )
       : null;
     const transferMatches = remoteTransfer
-      ? (remoteTransfer.reversed
+      ? remoteTransfer.id === transfer.transfer_id &&
+        remoteTransfer.destination === transfer.destination &&
+        remoteTransfer.source_transaction === transfer.source &&
+        remoteTransfer.amount === transfer.amount &&
+        remoteTransfer.currency === "usd" &&
+        (remoteTransfer.reversed
           ? "reversed"
           : remoteTransfer.amount_reversed
             ? "partially_reversed"
@@ -470,9 +509,16 @@ export function createPayments(db, { provider, fail, today }) {
       provider: session.status,
       providerPaid,
       matches:
+        sessionMatches &&
         providerPaid === localPaid &&
         (session.status !== "expired" || a.state === "expired") &&
-        (refund ? refund.status === a.refund_state : !a.refund_state) &&
+        (refund
+          ? refund.id === a.refund_id &&
+            refund.status === a.refund_state &&
+            refund.payment_intent === a.intent_id &&
+            refund.amount === total &&
+            refund.currency === "usd"
+          : !a.refund_state) &&
         transferMatches,
       fee,
     };

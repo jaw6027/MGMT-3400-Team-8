@@ -395,20 +395,23 @@ export async function rentalRecord(
           ? demoPaid
             ? "Demo payment recorded."
             : "Stripe test payment confirmed by webhook."
-          : b.payment === "demo_void"
-            ? "Demo payment voided on cancellation."
-            : canPay
-              ? "Payment pending."
-              : accepted
-                ? "Payment was not recorded within the reservation window."
-                : "No payment is due."
+          : b.payment === "stripe_test_refund_pending"
+            ? "Stripe test checkout finished after the reservation ended. A full test refund is queued."
+            : b.payment === "demo_void"
+              ? "Demo payment voided on cancellation."
+              : canPay
+                ? "Payment pending."
+                : accepted
+                  ? "Payment was not recorded within the reservation window."
+                  : "No payment is due."
       }
         No funds or card details are collected.</p>
       ${
         !test?.state || test.state === "expired"
           ? receipt(b, money, b.pricing ? priceBreakdown(b.pricing, money) : "")
           : `<div class="demo-receipt"><p>Test checkout: ${escape(test.state)}${test.state === "failed" ? " · Retry in hosted checkout." : ""}.
-        Refund: ${escape(test.refund ?? "none")}. Owner transfer: ${test.payout === "eligible_test" ? "eligible in test mode" : escape(test.payout.replaceAll("_", " "))}.
+        Test charge: ${money(test.charged)} · Test refund: ${money(test.refunded)} (${escape(test.refund ?? "none")}).
+        Owner transfer: ${test.payout === "eligible_test" ? "eligible in test mode" : escape(test.payout.replaceAll("_", " "))}.
         Processing fee: ${test.fee === null ? "awaiting reconciliation" : money(test.fee)}.</p>
         ${test.fee !== null && b.pricing && test.state === "paid" ? `<p>Test commission after recorded processing fee · ${money(b.pricing.contribution - test.fee)}</p>` : ""}
         ${test.history.length ? `<ol>${test.history.map((entry) => `<li>${escape(entry.state)} · ${recordedTime(entry.updated_at)} · ${entry.verified_events} received events</li>`).join("")}</ol>` : ""}

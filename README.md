@@ -41,7 +41,7 @@ These are shared class demonstration accounts. Use sample information in them. D
 
 1. Open an equipment listing, choose dates, and submit a request with a pickup message.
 2. The owner approves or declines in **My rentals**. Approval reserves the inclusive dates, declines competing pending requests, and reveals contact details for coordinating the handoff.
-3. The renter opens **Rental record** and records a **demonstration payment**. No card or bank details are requested and no funds move. Eligible cancellation frees the dates and voids the demo payment. Once pickup is confirmed by both parties the renter can no longer cancel the reservation.
+3. The renter opens **Rental record** and records a **demonstration payment**. No card or bank details are requested and no funds move. Cancellation before pickup frees the dates and voids any demo payment, including when the pickup date has passed. Once both parties confirm pickup, the renter can no longer cancel.
 4. On an agreed rental date, both parties record the equipment body, operation, and accessories. They can add notes and one JPEG, PNG, or WebP photo each. Both review the two records and confirm before the rental becomes active.
 5. At return, both parties record and confirm condition again. Either can report damage, missing accessories, late return, an incorrect listing, a handoff disagreement, or another rental concern. Both can update a case or propose a resolution. The other party must accept the resolution. The issue and update history stay in the rental record.
 6. Either participant can complete the rental after both return confirmations and resolution of all reported issues. A participant who flagged a return checklist concern must file an issue before completion.
@@ -95,7 +95,39 @@ Open [the customer validation workbook](validation/two-sided-customer-validation
 
 This is a single-server class prototype. Appointments store a shared UTC time and show a local equivalent. Support cases are resolved by the rental participants. Owner-coordinated delivery is available on eligible listings. Real payments, payouts, refunds, automated dispatch, insurance, deposits, outbound notifications, and third-party dispute mediation remain outside this prototype. Availability uses inclusive dates and UTC day boundaries. Photos are stored in SQLite, with one optional image per listing and one per participant at each handoff, and one per support case.
 
-For a public deployment, configure HTTPS, durable database backups, account recovery and verification, and a dispute and abuse response process. Use `NODE_ENV=production` behind HTTPS for secure session cookies. Use `SEED_DEMO=false` with a new database to omit the shared demo accounts.
+For a public deployment, configure HTTPS, durable database backups, account recovery and verification, and a dispute and abuse response process. Use the separate production and demonstration setup below.
+
+## Launch and demonstration setup
+
+### Production-style startup
+
+The app serves native JavaScript, CSS, and HTML through Express. There is no separate frontend build.
+
+1. Provision a Node.js 24+ server, a writable persistent volume for SQLite, and an HTTPS reverse proxy bound to your public hostname. Run one application process against the database.
+2. Run `npm ci --omit=dev` in the checkout. Set production environment variables through the host service. A minimal startup is:
+
+   ```sh
+   NODE_ENV=production SEED_DEMO=false \
+     NEIGHBORRENT_APP_ORIGIN=https://rent.example.com \
+     DATABASE_PATH=/persistent/marketplace.sqlite PORT=3000 npm start
+   ```
+
+   Replace the example origin with the exact HTTPS origin, without a trailing slash. Keep the backend port reachable only through the proxy. If necessary, configure `NEIGHBORRENT_TRUST_PROXY` with the exact trusted proxy address or subnet so login rate limits can distinguish clients. Protect the persistent directory and configure SQLite-aware backups and restore checks. The app does not load environment files automatically.
+3. Use a dedicated staff account provisioned with `NEIGHBORRENT_ADMIN_EMAIL` and `NEIGHBORRENT_ADMIN_PASSWORD` if staff workflows are needed. Keep these values in the host's secret configuration. A clean production database starts with an empty catalog. Startup rejects a database containing shared demo accounts when demo seeding is disabled. Existing databases migrate on startup, so back up a database before upgrading.
+4. Check the public homepage, `/api/me`, sign-in, secure cookies, and a sharing URL through HTTPS. Confirm a restart preserves an isolated test record and that the staff page denies ordinary accounts. Verify the external Stripe test setup below before exercising provider checkout.
+
+A hosting target, public domain/TLS route, and durable volume still have to be supplied for public deployment. A real customer pilot also needs verified payment and account operations, recovery and support procedures, and an agreed equipment liability and dispute policy.
+
+### Isolated rehearsal database
+
+From the project checkout:
+
+```sh
+npm run demo:prepare -- data/launch-demo.sqlite
+DATABASE_PATH=data/launch-demo.sqlite PORT=3005 npm start
+```
+
+The preparation command requires a new filename and refuses to overwrite an existing database. It uses the eight existing sample listings and shared demo accounts. In **My rentals**, look for four records prefixed with **DEMO scenario**: a pending owner request, an approved reservation awaiting payment, an active rental, and a returned rental with an open support case. Pick a new filename to regenerate scenarios with current rental dates. No real reviews, customer research, or payments are seeded. If staff access is needed, provision a dedicated administrator when starting the rehearsal. Keep the shared sample database siloed from customer activity.
 
 ## Operations release
 
@@ -106,7 +138,7 @@ Demo payments are available with no extra configuration. Optional Stripe test ch
 - Set `NEIGHBORRENT_STRIPE_TEST_KEY` to a Stripe test secret key, `NEIGHBORRENT_STRIPE_WEBHOOK_SECRET` to the signing secret for the endpoint, and `NEIGHBORRENT_PAYMENT_ORIGIN` to the canonical application origin without a trailing slash. Set credentials through the deployment environment.
 - Configure `POST /api/payments/stripe/webhook` in the Stripe test account, or forward the test events from the Stripe CLI to your local server. Subscribe to `checkout.session.completed`, `checkout.session.expired`, `payment_intent.payment_failed`, `refund.created`, `refund.updated`, `refund.failed`, `transfer.created`, and `transfer.reversed`.
 - Optionally set `NEIGHBORRENT_STRIPE_TEST_OWNER_ACCOUNTS` to a JSON object mapping NeighborRent owner user IDs to provisioned Stripe Connect **test** account IDs. The platform uses separate charges and transfers. Finance staff can submit the owner allocation after rental completion. The transfer is to the connected test account balance. Bank payouts and connected account onboarding are outside this integration.
-- Browser redirects only return to the rental. Signed webhooks update the booking and transaction state. The server validates mode, amount, currency, and provider references. Retried checkouts, refunds, and transfers reuse stable idempotency keys. If a test checkout is open, close it and wait for the expiry event before using demo payment or cancelling. If an approved reservation is cancelled after a confirmed test payment, finance submits its queued full test refund. Reconciliation compares the local record to Stripe and records an available test processing fee. Failed refunds require staff reconciliation.
+- Browser redirects only return to the rental. Signed webhooks update the booking and transaction state. The server validates mode, amount, currency, and provider references. Retried checkouts, refunds, and transfers reuse stable idempotency keys. If a test checkout is open, close it and wait for the expiry event before using demo payment or cancelling. If an approved reservation is cancelled after a confirmed test payment, finance submits its queued full test refund. Reconciliation compares the local record to Stripe and records an available test processing fee. A legacy checkout charged after the reservation ended closes the reservation and queues a full test refund. Finance staff must submit the refund. Failed or out-of-window retries require staff reconciliation.
 - Keep the public origin and same-origin request protection correctly configured on the HTTP server or reverse proxy. A hosted checkout requires a reachable webhook and authenticated routes.
 
 **Live activation requires code and operational review.** The current adapter rejects live secret keys and live webhook events. Before enabling live mode, provision and verify a Stripe Connect platform account, supported countries/currencies and live connected accounts, use hosted Connect onboarding, configure a live signing endpoint and credentials with strict mode separation, and implement settlement/payout reconciliation, monitoring, refunds and chargebacks. Remove simulated fees from live quotes unless the corresponding services are in place. Verify applicable terms, tax collection and fund flow with the payment provider. The tests use a mocked provider and actual signature verification in the app.

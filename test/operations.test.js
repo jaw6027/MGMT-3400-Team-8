@@ -112,6 +112,7 @@ async function fixture(t, provider = null) {
 
 test("Stripe test checkout uses signed idempotent events, refund confirmation, reconciliation and owner transfers", async (t) => {
   const calls = [];
+  let hostedSnapshot;
   const provider = {
     secret: "fixture-signed-stripe-key",
     origin: "http://localhost:3000",
@@ -125,8 +126,7 @@ test("Stripe test checkout uses signed idempotent events, refund confirmation, r
           url: "https://checkout.stripe.com/test",
         };
       }
-      if (path.startsWith("checkout/sessions/"))
-        return { payment_status: "paid", status: "complete" };
+      if (path.startsWith("checkout/sessions/")) return hostedSnapshot;
       if (path.startsWith("payment_intents/")) {
         const id = path.slice(16).split("?")[0];
         return {
@@ -157,6 +157,7 @@ test("Stripe test checkout uses signed idempotent events, refund confirmation, r
   let sequence = 0;
   const event = (type, object, id = `evt_test_${++sequence}`) => ({
     livemode: false,
+    created: Math.floor(Date.now() / 1000),
     id,
     type,
     data: { object },
@@ -217,10 +218,28 @@ test("Stripe test checkout uses signed idempotent events, refund confirmation, r
       (await renter(record(booking.id))).data.providerPayment.state,
       "failed",
     );
+    assert.equal((await renter(route, {})).status, 200);
+    assert.equal(
+      (
+        await webhook({
+          ...event("checkout.session.completed", fields),
+          livemode: true,
+        })
+      ).status,
+      400,
+    );
+    await webhook(
+      event("checkout.session.completed", {
+        ...fields,
+        payment_status: "unpaid",
+      }),
+    );
+    assert.equal((await renter(record(booking.id))).data.payment, "unpaid");
     await webhook(
       event("checkout.session.completed", { ...fields, amount_total: 1 }),
     );
     assert.equal((await renter(record(booking.id))).data.payment, "unpaid");
+    hostedSnapshot = { ...fields, status: "complete" };
     const success = event("checkout.session.completed", fields);
     assert.equal((await webhook(success)).status, 200);
     assert.equal((await webhook(success)).status, 200);
@@ -242,10 +261,17 @@ test("Stripe test checkout uses signed idempotent events, refund confirmation, r
     calls.filter((call) => call.path === "checkout/sessions").length,
     1,
   );
-  assert.equal(
-    (await staff(`/api/admin/payments/${booked.id}/reconcile`)).data.fee,
-    80,
+  const expiry = Number(
+    calls.find((call) => call.path === "checkout/sessions").fields.expires_at,
   );
+  assert.ok(expiry * 1000 <= Date.parse(day(2) + "T00:00:00Z"));
+  const reconcile = `/api/admin/payments/${booked.id}/reconcile`;
+  hostedSnapshot.currency = "eur";
+  assert.equal((await staff(reconcile)).data.matches, false);
+  hostedSnapshot.currency = "usd";
+  const matched = (await staff(reconcile)).data;
+  assert.equal(matched.matches, true);
+  assert.equal(matched.fee, 80);
   assert.equal(
     (
       await renter(
@@ -333,6 +359,60 @@ test("Stripe test checkout uses signed idempotent events, refund confirmation, r
     "confirmed",
   );
   assert.equal((await staff(endpoint, {})).status, 409);
+
+  const late = (await reserve({ start: day(4), end: day(4) })).data;
+  await approve(late.id);
+  assert.equal(
+    (await renter(`/api/bookings/${late.id}/checkout`, {})).status,
+    200,
+  );
+  const lateRef = calls.findLast((call) => call.path === "checkout/sessions")
+    .fields["metadata[nr_ref]"];
+  db.prepare(
+    "UPDATE bookings SET start='2020-01-01',end='2020-01-02' WHERE id=?",
+  ).run(late.id);
+  const lateEvent = event("checkout.session.completed", {
+    id: "cs_test_" + lateRef,
+    metadata: { nr_ref: lateRef },
+    payment_status: "paid",
+    amount_total: late.total,
+    currency: "usd",
+    payment_intent: "pi_late",
+  });
+  await webhook(lateEvent);
+  await webhook(lateEvent);
+  for (const participant of [renter, owner]) {
+    const result = (await participant(record(late.id))).data;
+    assert.equal(result.status, "cancelled");
+    assert.equal(result.payment, "stripe_test_refund_pending");
+    assert.equal(result.providerPayment.refund, "queued");
+  }
+  assert.equal((await renter(record(late.id), { action: "pay" })).status, 409);
+
+  const abandoned = (await reserve({ start: day(5), end: day(5) })).data;
+  await approve(abandoned.id);
+  const abandonedPath = `/api/bookings/${abandoned.id}`;
+  assert.equal((await renter(abandonedPath + "/checkout", {})).status, 200);
+  const abandonedRef = calls.findLast(
+    (call) => call.path === "checkout/sessions",
+  ).fields["metadata[nr_ref]"];
+  const cancel = () => renter(abandonedPath, { status: "cancelled" }, "PATCH");
+  assert.equal((await cancel()).status, 409);
+  assert.equal(
+    (await renter(abandonedPath + "/checkout/expire", {})).status,
+    200,
+  );
+  assert.equal((await cancel()).status, 409);
+  await webhook(
+    event("checkout.session.expired", {
+      id: "cs_test_" + abandonedRef,
+      metadata: { nr_ref: abandonedRef },
+    }),
+  );
+  assert.equal((await cancel()).status, 200);
+  const cancelled = (await renter(record(abandoned.id))).data;
+  assert.equal(cancelled.providerPayment.charged, 0);
+  assert.equal(cancelled.providerPayment.refunded, 0);
 });
 
 test("staff permissions, case triage, claim order and suspension are enforced on the server", async (t) => {

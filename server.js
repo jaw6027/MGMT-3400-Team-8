@@ -23,6 +23,8 @@ export const categories = [
   "Parties & events",
   "Outdoor adventure",
 ];
+const demoEmails = ["owner@example.com", "renter@example.com"];
+const isDemoEmail = (email) => demoEmails.includes(email);
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 function passwordHash(password) {
   const salt = randomBytes(16).toString("hex");
@@ -132,6 +134,12 @@ function text(value, label, max = 200) {
 export function createApp(
   filename = process.env.DATABASE_PATH || "data/marketplace.sqlite",
   {
+    production = process.env.NODE_ENV === "production",
+    seedDemo = process.env.SEED_DEMO === undefined
+      ? !production
+      : process.env.SEED_DEMO === "true",
+    appOrigin = process.env.NEIGHBORRENT_APP_ORIGIN,
+    trustProxy = process.env.NEIGHBORRENT_TRUST_PROXY,
     provider = stripeSandbox(),
     admin = {
       email: process.env.NEIGHBORRENT_ADMIN_EMAIL,
@@ -139,14 +147,46 @@ export function createApp(
     },
   } = {},
 ) {
+  if (production || appOrigin) {
+    let url;
+    try {
+      url = new URL(appOrigin);
+    } catch {}
+    if (
+      url?.origin !== appOrigin ||
+      !url ||
+      (production
+        ? url.protocol !== "https:"
+        : !["http:", "https:"].includes(url.protocol))
+    )
+      throw new Error(
+        "Set NEIGHBORRENT_APP_ORIGIN to the canonical application origin (HTTPS in production), with no path or trailing slash.",
+      );
+  }
+  if (production && provider && provider.origin !== appOrigin)
+    throw new Error(
+      "The Stripe test return origin must match NEIGHBORRENT_APP_ORIGIN in production.",
+    );
   if (filename !== ":memory:")
     mkdirSync(path.dirname(filename), { recursive: true });
   const db = new DatabaseSync(filename);
-  db.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
+  db.exec(
+    "PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;",
+  );
   db.exec(`CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL,email TEXT UNIQUE NOT NULL,password TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user_id INTEGER REFERENCES users(id),expires INTEGER);
   CREATE TABLE IF NOT EXISTS listings(id INTEGER PRIMARY KEY,owner_id INTEGER REFERENCES users(id),title TEXT,category TEXT,area TEXT,price INTEGER,description TEXT,demo INTEGER DEFAULT 0);
   CREATE TABLE IF NOT EXISTS bookings(id INTEGER PRIMARY KEY,listing_id INTEGER REFERENCES listings(id),renter_id INTEGER REFERENCES users(id),start TEXT,end TEXT,total INTEGER,message TEXT,status TEXT DEFAULT 'pending',created TEXT DEFAULT CURRENT_TIMESTAMP);`);
+  const countDemoAccounts = () =>
+    db
+      .prepare("SELECT COUNT(*) AS count FROM users WHERE email IN (?,?)")
+      .get(...demoEmails).count;
+  if (production && !seedDemo && countDemoAccounts()) {
+    db.close();
+    throw new Error(
+      "The database contains shared demo accounts. Use a separate clean production DATABASE_PATH.",
+    );
+  }
   // Additive migrations preserve existing accounts, equipment, and booking history.
   const columns = new Set(
     db
@@ -185,10 +225,7 @@ export function createApp(
     validatePhoto,
     provider,
   });
-  if (
-    process.env.SEED_DEMO !== "false" &&
-    !db.prepare("SELECT id FROM users LIMIT 1").get()
-  ) {
+  if (seedDemo && !db.prepare("SELECT id FROM users LIMIT 1").get()) {
     const insert = db.prepare(
       "INSERT INTO users(name,email,password) VALUES(?,?,?)",
     );
@@ -265,10 +302,12 @@ export function createApp(
     ])
       add.run(...row);
   }
+  const demoAvailable = seedDemo && countDemoAccounts() === demoEmails.length;
   const trust = createTrust(db, { fail, text, passwordHash, matches, admin });
   const intelligence = createIntelligence(db, fail);
   const app = express();
   app.disable("x-powered-by");
+  if (trustProxy) app.set("trust proxy", trustProxy);
   app.post(
     "/api/payments/stripe/webhook",
     express.raw({ type: "application/json", limit: "256kb" }),
@@ -281,14 +320,30 @@ export function createApp(
   app.use((req, res, next) => {
     res.set("X-Content-Type-Options", "nosniff");
     res.set("Referrer-Policy", "same-origin");
+    if (req.path.startsWith("/api/")) res.set("Cache-Control", "no-store");
     if (
       !["GET", "HEAD"].includes(req.method) &&
       req.get("origin") &&
-      req.get("origin") !== `${req.protocol}://${req.get("host")}`
+      req.get("origin") !==
+        (appOrigin ?? `${req.protocol}://${req.get("host")}`)
     )
       return res
         .status(403)
         .json({ error: "Cross-site requests are not allowed." });
+    if (
+      req.path.startsWith("/api/") &&
+      ["POST", "PATCH"].includes(req.method)
+    ) {
+      if (
+        (Number(req.get("content-length")) > 0 ||
+          req.get("transfer-encoding")) &&
+        !req.is("application/json")
+      )
+        fail("Send a JSON request body.", 415);
+      req.body ??= {};
+      if (typeof req.body !== "object" || Array.isArray(req.body))
+        fail("Send a JSON object.");
+    }
     next();
   });
   app.use((req, res, next) => {
@@ -303,7 +358,11 @@ export function createApp(
           "SELECT u.id,u.name,u.email FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token=? AND s.expires>?",
         )
         .get(hash(token), Date.now());
-    if (req.user && trust.operations.disabled(req.user.id))
+    if (
+      req.user &&
+      (trust.operations.disabled(req.user.id) ||
+        (!demoAvailable && isDemoEmail(req.user.email)))
+    )
       req.user = undefined;
     next();
   });
@@ -321,7 +380,7 @@ export function createApp(
     res.cookie("session", token, {
       httpOnly: true,
       sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
+      secure: production,
       maxAge: 604800000,
     });
   }
@@ -348,6 +407,7 @@ export function createApp(
       commissionBps,
       isAdmin: trust.isAdmin(req.user),
       staffRole: trust.operations.role(req.user),
+      demoAvailable,
     }),
   );
   app.post("/api/auth/register", (req, res) => {
@@ -362,6 +422,7 @@ export function createApp(
     )
       fail("Use a password between 10 and 128 characters.");
     if (
+      isDemoEmail(email) ||
       trust.reservedEmail(email) ||
       db.prepare("SELECT id FROM users WHERE email=?").get(email)
     )
@@ -374,10 +435,13 @@ export function createApp(
   });
   app.post("/api/auth/login", (req, res) => {
     const email = text(req.body.email, "Email", 200).toLowerCase(),
-      password = text(req.body.password, "Password", 128),
+      password = req.body.password,
       user = db.prepare("SELECT * FROM users WHERE email=?").get(email);
     if (
+      typeof password !== "string" ||
+      password.length > 128 ||
       !user ||
+      (!demoAvailable && isDemoEmail(user.email)) ||
       !matches(password, user.password) ||
       trust.operations.disabled(user.id)
     )
@@ -397,7 +461,11 @@ export function createApp(
       ?.slice(8);
     if (token)
       db.prepare("DELETE FROM sessions WHERE token=?").run(hash(token));
-    res.clearCookie("session");
+    res.clearCookie("session", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: production,
+    });
     res.json({ ok: true });
   });
   const overdue = db.prepare(
@@ -498,9 +566,9 @@ export function createApp(
     const values = listingFields(req.body);
     const result = db
       .prepare(
-        "INSERT INTO listings(owner_id,title,category,area,price,description,photo,available_from,available_until,paused,care_notes,delivery_enabled,delivery_fee,delivery_areas,delivery_policy) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO listings(owner_id,title,category,area,price,description,photo,available_from,available_until,paused,care_notes,delivery_enabled,delivery_fee,delivery_areas,delivery_policy,demo) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
       )
-      .run(req.user.id, ...values);
+      .run(req.user.id, ...values, Number(isDemoEmail(req.user.email)));
     res
       .status(201)
       .json(
@@ -881,7 +949,8 @@ export function createApp(
         )
       )
         fail("This request cannot be changed that way.");
-      if (b.start < today()) fail("Past rental requests cannot be changed.");
+      if (status !== "cancelled" && b.start < today())
+        fail("Past rental requests cannot be approved or declined.");
       if (status === "approved") {
         const listing = db
           .prepare("SELECT * FROM listings WHERE id=?")

@@ -67,7 +67,12 @@ export function createLifecycle(
   `);
   const coordination = createCoordination(db, { fail, text });
   const commerce = createCommerce(db);
-  const payments = createPayments(db, { provider, fail, today });
+  const payments = createPayments(db, {
+    provider,
+    fail,
+    today,
+    onLateCharge: commerce.cancel,
+  });
   const delivery = createDelivery(db, fail);
   const issueKinds = [
     "damage",
