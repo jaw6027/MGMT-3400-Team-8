@@ -179,7 +179,7 @@ try {
   ).toBeVisible();
   await shop.getByRole("button", { name: "Try again", exact: true }).click();
   await expect(
-    shop.getByRole("heading", { name: /Own the moment/ }),
+    shop.getByRole("heading", { name: /Rent equipment/ }),
   ).toBeVisible();
   await register(shop, renter);
   const search = shop.getByRole("textbox", { name: "Search equipment" });

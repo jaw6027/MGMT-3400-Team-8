@@ -1,10 +1,28 @@
-import { closeSync, mkdirSync, openSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import {
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+} from "node:fs";
 import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createApp } from "../server.js";
 
-const output = resolve(process.argv[2] ?? "data/launch-demo.sqlite");
+const serve = process.argv[2] === "--serve";
+const port = serve ? Number(process.argv[3] ?? 3006) : 0;
+if (serve && (!Number.isInteger(port) || port < 1024 || port > 65535))
+  throw new Error("Choose a local demonstration port from 1024 to 65535.");
+
+const root = new URL("../", import.meta.url);
+const rehearsalRoot = fileURLToPath(new URL("data/rehearsals", root));
+if (serve) mkdirSync(rehearsalRoot, { recursive: true, mode: 0o700 });
+const output = serve
+  ? resolve(mkdtempSync(rehearsalRoot + "/session-"), "marketplace.sqlite")
+  : resolve(process.argv[2] ?? "data/launch-demo.sqlite");
 mkdirSync(dirname(output), { recursive: true });
-// Exclusive creation keeps an existing application or demo database intact.
+// Both entry points only create new databases.
 try {
   closeSync(openSync(output, "wx", 0o600));
 } catch (error) {
@@ -14,26 +32,51 @@ try {
     );
   throw error;
 }
+
+const admin = {
+  email: "bootstrap@rehearsal.invalid",
+  password: randomBytes(24).toString("hex"),
+};
+const support = {
+  name: "Casey · Demo support",
+  email: "staff@rehearsal.invalid",
+  password: "NeighborRentDemoStaff!",
+  role: "support",
+};
 const { app, db } = createApp(output, {
   seedDemo: true,
   production: false,
   provider: null,
+  ...(serve
+    ? { admin, appOrigin: `http://127.0.0.1:${port}`, trustProxy: false }
+    : {}),
 });
-const server = app.listen(0, "127.0.0.1");
-await new Promise((resolve) => server.once("listening", resolve));
+let server;
+try {
+  server = await new Promise((resolve, reject) => {
+    const listener = app.listen(port, "127.0.0.1", (error) => {
+      if (error) reject(error);
+      else resolve(listener);
+    });
+  });
+} catch (error) {
+  db.close();
+  if (error.code === "EADDRINUSE")
+    throw new Error(
+      `Port ${port} is already in use. Try npm run demo -- 3010.`,
+    );
+  throw error;
+}
 const base = `http://127.0.0.1:${server.address().port}`;
 const day = (offset = 0) =>
   new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
 const checklist = { body: "good", operation: "good", accessories: "good" };
 
-async function session(role) {
+async function session(credentials) {
   const login = await fetch(base + "/api/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      email: role + "@example.com",
-      password: "DemoRental3400!",
-    }),
+    body: JSON.stringify(credentials),
   });
   if (!login.ok) throw new Error("The sample account could not sign in.");
   const cookie = login.headers.get("set-cookie").split(";")[0];
@@ -49,9 +92,37 @@ async function session(role) {
   };
 }
 
+let prepared = false;
 try {
-  const owner = await session("owner"),
-    renter = await session("renter");
+  const owner = await session({
+    email: "owner@example.com",
+    password: "DemoRental3400!",
+  });
+  const renter = await session({
+    email: "renter@example.com",
+    password: "DemoRental3400!",
+  });
+  if (serve) {
+    const setup = await session(admin);
+    await setup("/api/admin/staff", support);
+  }
+
+  // The sample photo is synthetic and present only in a prepared rehearsal.
+  const photo = readFileSync(
+    new URL("public/images/rehearsal-pressure-washer.jpg", root),
+  ).toString("base64");
+  await owner(
+    "/api/listings/1",
+    {
+      photo: "data:image/jpeg;base64," + photo,
+      available_from: day(),
+      available_until: day(30),
+      delivery_enabled: true,
+      delivery_fee: 8,
+      delivery_areas: "Campus area",
+    },
+    "PATCH",
+  );
   const create = async (listingId, start, end, message) =>
     "/api/bookings/" +
     (
@@ -114,10 +185,30 @@ try {
     notes:
       "DEMO exercise: check the strap count before completing this rental.",
   });
+  prepared = true;
   console.log(
     "Prepared 8 sample listings and 4 labeled rental scenarios in " + output,
   );
+  if (serve) {
+    console.log(`
+Open in Chrome  ${base}
+Renter  renter@example.com / DemoRental3400!
+Owner   owner@example.com / DemoRental3400!
+Staff   ${support.email} / ${support.password} (support only)
+
+Stop with Ctrl+C. Run npm run demo again for a fresh rehearsal.
+`);
+    await new Promise((resolve) => {
+      process.once("SIGINT", resolve);
+      process.once("SIGTERM", resolve);
+    });
+  }
 } finally {
+  if (!prepared)
+    console.error(
+      "Rehearsal setup was interrupted. Start again with a fresh database.",
+    );
+  server.closeIdleConnections();
   await new Promise((resolve) => server.close(resolve));
   db.close();
 }

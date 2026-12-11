@@ -1,26 +1,42 @@
 # NeighborRent
 
-A working MGMT 3400 local equipment marketplace. NeighborRent is a placeholder brand the team can change.
+NeighborRent is a peer-to-peer equipment rental marketplace for people who need a tool for a short project and owners who have equipment sitting idle. Renters can compare local options and book by the day. Individuals and small businesses can set prices, earn from available gear, and manage handoffs. Support staff help follow up on problem rentals.
 
-## Run locally
+The business model takes a configurable commission from the equipment rental price. The default is 12%, deducted from owner proceeds. Delivery is optional and its fee goes to the owner. The $3 demo protection entry illustrates a separate charge and provides no insurance or reimbursement. Receipts distinguish the rental total, commission, delivery, refund, and owner proceeds.
 
-Use Node.js 24 or newer.
+## Start the presentation
+
+Install [Node.js 24 or newer](https://nodejs.org/) and Chrome. In the repository directory:
+
+```sh
+npm ci
+npm run demo
+```
+
+Keep the terminal open. When it prints the rehearsal address, open Chrome, type **`http://127.0.0.1:3006`** in the address bar, and press Enter. Use the address printed by the command if you start it on another port, for example `npm run demo -- 3010`. Open Chrome on the same computer that runs the command. A loopback address inside a remote workspace is local to that workspace.
+
+| Rehearsal role | Email | Password |
+| --- | --- | --- |
+| Renter | `renter@example.com` | `DemoRental3400!` |
+| Owner | `owner@example.com` | `DemoRental3400!` |
+| Support staff | `staff@rehearsal.invalid` | `NeighborRentDemoStaff!` |
+
+The renter and owner also have shortcuts in the **Sign in** dialog. Sign in as staff using the form and open **Staff** for the case queue. Staff credentials apply only to a fresh instance run by `npm run demo`. The launcher binds to loopback, uses a new SQLite file under `data/rehearsals/`, and disables Stripe. The accounts and sample inventory are for local rehearsal only.
+
+To reset, stop the server with **Ctrl+C** and run `npm run demo` again. It creates the same sample states with current dates and preserves the previous rehearsal and any other database. To switch roles, sign out and back in, or use separate Chrome profiles. Incognito windows share cookies with each other. [Presentation walkthrough](PRESENTATION.md)
+
+## Technology and standard local startup
+
+The app uses Node.js 24, Express, and SQLite via `node:sqlite`. Express serves plain HTML, JavaScript modules, and CSS. SQLite stores listings, reservations, sessions, condition records, cases, reviews, and transaction events. `server.js` provides the API and authentication. Separate modules handle the booking lifecycle, coordination, commerce, staff permissions, and optional Stripe test processing. Chromium and Playwright run the browser workflows.
+
+For regular local development:
 
 ```sh
 npm ci
 npm start
 ```
 
-Open http://localhost:3000. The server listens on all interfaces. Set `PORT` to change the port. SQLite data persists in `data/marketplace.sqlite` and is excluded from Git. Set `DATABASE_PATH` to choose another database file.
-
-## Try both sides
-
-Click **Sign in → Try as renter** to request equipment, then sign out and choose **Try as owner** to review the request. For sample listings, the two demo accounts are:
-
-- `renter@example.com` / `DemoRental3400!`
-- `owner@example.com` / `DemoRental3400!`
-
-These are shared class demonstration accounts. Use sample information in them. Demo equipment is labeled and does not represent real available inventory. New users can create their own account and both rent and list items. New listings, users, and requests are stored in the database.
+Open `http://127.0.0.1:3000`. The standard server uses `data/marketplace.sqlite` and listens on all interfaces. `DATABASE_PATH` and `PORT` override those defaults. Use the presentation command for supervised demos so you start with independent data.
 
 ## Working features
 
@@ -118,16 +134,13 @@ The app serves native JavaScript, CSS, and HTML through Express. There is no sep
 
 A hosting target, public domain/TLS route, and durable volume still have to be supplied for public deployment. A real customer pilot also needs verified payment and account operations, recovery and support procedures, and an agreed equipment liability and dispute policy.
 
-### Isolated rehearsal database
+### Rehearsal data and deployment status
 
-From the project checkout:
+`npm run demo` prepares eight labeled sample listings and four records prefixed with **DEMO scenario**. They cover a pending request, a reservation awaiting payment, an active rental, and a returned rental with an open case. The pressure washer uses a generated demonstration photo. Other sample listings use category illustrations. The records contain simulated payments and sample evidence notes. They contain no actual reviews, customer research, or transactions.
 
-```sh
-npm run demo:prepare -- data/launch-demo.sqlite
-DATABASE_PATH=data/launch-demo.sqlite PORT=3005 npm start
-```
+For manual database preparation, run `npm run demo:prepare -- data/custom-rehearsal.sqlite` with an unused filename. It refuses to overwrite a database. Use `npm run demo` when you also want the local support account.
 
-The preparation command requires a new filename and refuses to overwrite an existing database. It uses the eight existing sample listings and shared demo accounts. In **My rentals**, look for four records prefixed with **DEMO scenario**: a pending owner request, an approved reservation awaiting payment, an active rental, and a returned rental with an open support case. Pick a new filename to regenerate scenarios with current rental dates. No real reviews, customer research, or payments are seeded. If staff access is needed, provision a dedicated administrator when starting the rehearsal. Keep the shared sample database siloed from customer activity.
+NeighborRent has no public deployment or verified public URL. A Node host with persistent storage and an HTTPS reverse proxy can run the current app. Use the production instructions above for deployment and keep the rehearsal database separate.
 
 ## Operations release
 
