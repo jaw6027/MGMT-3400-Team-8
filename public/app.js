@@ -1,4 +1,11 @@
 import {
+  analyzer,
+  demandPage,
+  intelligencePage,
+  wireAnalyzer,
+  wireDeliveryEstimate,
+} from "./insights.js";
+import {
   appointmentTime,
   issueKinds,
   issueStatuses,
@@ -24,6 +31,7 @@ const $ = (s) => document.querySelector(s);
 let user = null,
   isAdmin = false,
   categories = [],
+  equipment = {},
   commissionBps = 0,
   listings = [],
   mode = "login",
@@ -145,7 +153,7 @@ function auth(register = false) {
   wireForm("#auth-form", async (data) => {
     const result = await send("/api/auth/" + mode, data);
     user = result.user;
-    isAdmin = Boolean(result.isAdmin);
+    isAdmin = Boolean(result.staffRole || result.isAdmin);
     account();
     if (afterLogin) {
       const next = afterLogin;
@@ -201,7 +209,9 @@ async function browse() {
         `${listings.length} item${listings.length === 1 ? "" : "s"} to explore`;
       $("#results").innerHTML = listings.length
         ? listings.map(card).join("")
-        : '<div class="empty"><h3>No equipment found.</h3><p>Try another neighborhood, category, or date range.</p></div>';
+        : `<div class="empty"><h3>No equipment found.</h3><p>Try another neighborhood, category, or date range.</p>
+        ${interestForm(category)}</div>`;
+      if (!listings.length) wireInterest(category);
       $("#results")
         .querySelectorAll("[data-item]")
         .forEach(
@@ -268,6 +278,56 @@ async function browse() {
   $("#share-button").onclick = listItem;
   await search();
 }
+function interestForm(category = "") {
+  if (!user)
+    return '<button type="button" class="outline" id="interest-sign-in">Sign in to request equipment</button>';
+  return `<form id="interest-form">
+    <label for="interest-category">Equipment category</label><select id="interest-category" name="category" required>
+    <option value="">Choose category</option>${Object.keys(equipment)
+      .map(
+        (entry) =>
+          `<option ${entry === category ? "selected" : ""}>${escape(entry)}</option>`,
+      )
+      .join("")}</select>
+    <label for="interest-item">Equipment wanted</label><select id="interest-item" name="item" required></select>
+    <p class="form-error" role="alert"></p><button type="submit" class="outline">Record equipment interest</button></form>`;
+}
+
+function wireInterest(category) {
+  if ($("#interest-sign-in"))
+    $("#interest-sign-in").onclick = () => {
+      afterLogin = () => {
+        $("#modal").close();
+        const button = $("#interest-sign-in");
+        if (button) {
+          button.outerHTML = interestForm(category);
+          wireInterest(category);
+        }
+      };
+      auth();
+    };
+  const form = $("#interest-form");
+  if (!form) return;
+  function options() {
+    const items = equipment[form.elements.category.value] ?? [];
+    form.querySelector("#interest-item").innerHTML =
+      '<option value="">Choose equipment</option>' +
+      items.map((item) => `<option>${escape(item)}</option>`).join("");
+  }
+  options();
+  form.elements.category.onchange = options;
+  wireForm("#interest-form", async (data) => {
+    const result = await send("/api/demand", data);
+    toast(
+      result.recorded
+        ? "Equipment interest recorded."
+        : result.counted
+          ? "This equipment interest is already recorded today."
+          : "Shared demo accounts are excluded from demand.",
+    );
+  });
+}
+
 async function detail(id, draft = {}) {
   const item = await api("/api/listings/" + id);
   if (String(id) !== listingRoute()) return;
@@ -275,7 +335,7 @@ async function detail(id, draft = {}) {
   const min = item.available_from > today() ? item.available_from : today();
   open(
     item.category,
-    `<div class="detail-art"><img class="equipment-photo" src="${escape(artwork(item))}" alt="${escape(item.title)}">${item.demo ? "<small>Sample listing · illustration · class demo</small>" : ""}</div><h2>${escape(item.title)}</h2><p>⌖ ${escape(item.area)} · Listed by <a class="contact-link" href="#profile/${item.owner_id}">${escape(item.owner)}</a></p><p class="description">${escape(item.description)}</p>${item.care_notes ? `<section class="availability-box"><h3>Equipment care and safety</h3><p class="record-notes">${escape(item.care_notes)}</p></section>` : ""}<div class="detail-price"><strong>${money(item.price)}</strong> / day <small>Pickup arranged with owner</small></div><section class="availability-box"><h3>Availability</h3><p>${escape(availability(item))}</p>${item.reserved.length ? `<p>Reserved dates (inclusive):</p><ul>${item.reserved.map((r) => `<li>${escape(r.start)} → ${escape(r.end)}</li>`).join("")}</ul>` : "<p>No upcoming approved reservations.</p>"}<small>Requests require owner approval. Dates are checked again when you submit.</small></section><div class="rental-guide"><strong>A clear handoff, every time</strong><p>Confirm pickup and included accessories with the owner after approval. Photograph the condition together and agree on a return time. After approval, record a demo payment and complete the shared pickup and return checklists. The demo offers no coverage.</p></div><button class="text" id="copy-listing">Copy listing link</button><details id="comparables"><summary>Compare local daily prices</summary><div id="comparison-results" aria-live="polite"></div></details><div id="share-address" hidden><label>Public listing link<input type="url" id="listing-url" readonly></label></div>
+    `<div class="detail-art"><img class="equipment-photo" src="${escape(artwork(item))}" alt="${escape(item.title)}">${item.demo ? "<small>Sample listing · illustration · class demo</small>" : ""}</div><h2>${escape(item.title)}</h2><p>⌖ ${escape(item.area)} · Listed by <a class="contact-link" href="#profile/${item.owner_id}">${escape(item.owner)}</a></p><p class="description">${escape(item.description)}</p>${item.care_notes ? `<section class="availability-box"><h3>Equipment care and safety</h3><p class="record-notes">${escape(item.care_notes)}</p></section>` : ""}<div class="detail-price"><strong>${money(item.price)}</strong> / day <small>Pickup arranged with owner</small></div><section class="availability-box"><h3>Availability</h3><p>${escape(availability(item))}</p>${item.reserved.length ? `<p>Reserved dates (inclusive):</p><ul>${item.reserved.map((r) => `<li>${escape(r.start)} → ${escape(r.end)}</li>`).join("")}</ul>` : "<p>No upcoming approved reservations.</p>"}<small>Requests require owner approval. Dates are checked again when you submit.</small></section><div class="rental-guide"><strong>A clear handoff, every time</strong><p>Confirm pickup and included accessories with the owner after approval. Photograph the condition together and agree on a return time. After approval, record a demo payment and complete the shared pickup and return checklists. The demo offers no coverage.</p></div><button class="text" id="copy-listing">Copy listing link</button> ${owner ? "" : `<button class="outline" id="save-listing">${item.saved ? "Remove from shortlist" : "Save to shortlist"}</button>`}<details id="comparables"><summary>Compare local daily prices</summary><div id="comparison-results" aria-live="polite"></div></details><div id="share-address" hidden><label>Public listing link<input type="url" id="listing-url" readonly></label></div>
   ${item.delivery_enabled ? `<p class="fine">Owner delivery · ${money(item.delivery_fee)} per reservation · ${escape(item.delivery_areas)}</p>` : ""}
   ${owner ? `<div class="owner-tools"><button class="dark" id="edit-listing">Edit listing</button><button class="outline" id="remove-listing">Remove listing</button><a class="button outline" href="#dashboard" id="manage-requests">Manage requests</a></div><p class="fine">Pausing stops new requests. Approved reservations remain in place.</p>` : item.paused || item.overdue || (item.available_until && item.available_until < today()) ? '<div class="empty">This equipment is not accepting requests right now.</div>' : `<form id="booking-form"><div class="field-row"><label>Pickup date<input name="start" type="date" min="${min}" ${item.available_until ? `max="${item.available_until}"` : ""} value="${escape(draft.start || "")}" required></label><label>Return date<input name="end" type="date" min="${min}" ${item.available_until ? `max="${item.available_until}"` : ""} value="${escape(draft.end || "")}" required></label></div><label>Message to owner<textarea name="message" maxlength="1000" placeholder="What are you working on? When can you pick up?" required>${escape(draft.message || "")}</textarea></label>${bookingOptions(item, draft)}<p id="estimate" aria-live="polite">Choose dates to see your estimated total.</p><div id="quote-breakdown"></div><p class="form-error" role="alert"></p><button class="dark full" type="submit">${user ? "Request to rent" : "Sign in to request"} →</button><small class="fine">Up to 30 days. Both pickup and return days are charged. The owner must approve before demo payment is available. Your requested total is saved even if the daily price later changes.</small></form>`}`,
   );
@@ -284,6 +344,34 @@ async function detail(id, draft = {}) {
       "afterbegin",
       '<p class="fine">Choose fresh dates to request this item again at its current price and availability.</p>',
     );
+  if ($("#save-listing"))
+    $("#save-listing").onclick = async () => {
+      const save = async () => {
+        try {
+          await send("/api/saved/" + item.id, { saved: !item.saved }, "PATCH");
+          item.saved = !item.saved;
+          if ($("#save-listing"))
+            $("#save-listing").textContent = item.saved
+              ? "Remove from shortlist"
+              : "Save to shortlist";
+          toast(
+            item.saved
+              ? "Saved to your shortlist."
+              : "Removed from your shortlist.",
+          );
+        } catch (error) {
+          toast(error.message);
+        }
+      };
+      if (user) await save();
+      else {
+        afterLogin = async () => {
+          await save();
+          await detail(id, draft);
+        };
+        auth();
+      }
+    };
   $("#copy-listing").onclick = async () => {
     const field = $("#listing-url");
     const url = new URL("/listings/" + item.id, location.origin).href;
@@ -338,6 +426,10 @@ async function detail(id, draft = {}) {
     return {
       fulfillment: delivery ? "delivery" : "pickup",
       deliveryArea: delivery ? form.elements.deliveryArea.value : "",
+      deliveryAt:
+        delivery && form.elements.requestedDelivery.value
+          ? form.elements.requestedDelivery.value + "Z"
+          : "",
       protection: form.elements.protection.checked,
     };
   }
@@ -365,6 +457,12 @@ async function detail(id, draft = {}) {
       form.elements.deliveryArea.disabled = !enabled;
       form.elements.deliveryArea.required = enabled;
       $("#booking-delivery-area").hidden = !enabled;
+      $("#booking-delivery-time").hidden = !enabled;
+      form.elements.requestedDelivery.disabled = !enabled;
+      form.elements.requestedDelivery.required =
+        enabled && form.elements.requestedDelivery.dataset.required === "true";
+      form.elements.requestedDelivery.min = start ? start + "T00:00" : "";
+      form.elements.requestedDelivery.max = end ? end + "T23:59" : "";
     }
     const quote = quoteFor(days);
     $("#estimate").textContent =
@@ -406,6 +504,12 @@ async function detail(id, draft = {}) {
   });
 }
 function bookingOptions(item, draft) {
+  const policy = listingDelivery(item);
+  const restricted =
+    policy.weekdays.length > 0 ||
+    policy.notice > 0 ||
+    policy.from !== "00:00" ||
+    policy.until !== "23:59";
   return `<fieldset><legend>Handoff and extras</legend>
     ${
       item.delivery_enabled
@@ -421,13 +525,36 @@ function bookingOptions(item, draft) {
             `<option value="${escape(area)}" ${draft.deliveryArea === area ? "selected" : ""}>${escape(area)}</option>`,
         )
         .join("")}
-    </select></label><p class="fine">Delivery covers owner drop-off. Agree on the return arrangement in the rental record.</p>`
+    </select></label>
+    <label id="booking-delivery-time" hidden>Requested drop-off (UTC)<input type="datetime-local" name="requestedDelivery" value="${escape(draft.requestedDelivery)}" data-required="${restricted}"></label>
+    <p class="fine">Service days: ${policy.weekdays.length ? policy.weekdays.map((day) => weekdays[day]).join(", ") : "every day"} · ${policy.from} to ${policy.until} UTC · ${policy.notice} hours’ minimum notice.</p>
+    <p class="fine">Delivery covers owner drop-off. Agree on the return arrangement in the rental record.</p>`
         : ""
     }
     <label class="checkbox-label"><input name="protection" type="checkbox" ${draft.protection ? "checked" : ""}>
       Demo protection option · ${money(demoProtectionFee)}</label>
     <p class="fine">Simulates a separate protection fee. No insurance, damage coverage, reimbursement, or claims are provided.</p>
   </fieldset>`;
+}
+
+const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const listingDelivery = (item) =>
+  item.delivery_policy
+    ? JSON.parse(item.delivery_policy)
+    : { weekdays: [], from: "00:00", until: "23:59", notice: 0 };
+
+function deliverySettings(item) {
+  const policy = listingDelivery(item);
+  return `<fieldset><legend>Service hours in UTC</legend><p class="fine">Choose operating days. Leave all unchecked for daily delivery.</p>
+    <div class="delivery-days">${weekdays
+      .map(
+        (day, index) => `<label class="checkbox-label">
+    <input type="checkbox" name="serviceDay" value="${index}" ${policy.weekdays.includes(index) ? "checked" : ""}>${day}</label>`,
+      )
+      .join("")}</div>
+    <div class="field-row"><label>Open (UTC)<input type="time" name="deliveryFrom" value="${policy.from}" required></label>
+    <label>Close (UTC)<input type="time" name="deliveryUntil" value="${policy.until}" required></label>
+    <label>Minimum notice (hours)<input type="number" name="deliveryNotice" min="0" max="168" value="${policy.notice}" required></label></div></fieldset>`;
 }
 
 function listItem(item = null) {
@@ -444,7 +571,7 @@ function listItem(item = null) {
   <label class="checkbox-label"><input type="checkbox" name="delivery_enabled" ${item.delivery_enabled ? "checked" : ""}> Offer owner delivery</label>
   <div id="owner-delivery-fields"><label>Flat delivery fee ($)<input type="number" name="delivery_fee" min="0" max="1000" step="0.01" value="${item.delivery_enabled ? item.delivery_fee / 100 : ""}"></label>
   <label>Delivery neighborhoods or ZIP codes<input name="delivery_areas" maxlength="300" placeholder="Campus area, 12345" value="${escape(item.delivery_areas)}"></label>
-  <small class="fine">Separate service areas with commas. Set a single fee for dropping off the equipment.</small></div></fieldset><fieldset><legend>Availability</legend><div class="field-row"><label>Available from<input name="available_from" type="date" value="${escape(item.available_from || "")}"></label><label>Available until<input name="available_until" type="date" value="${escape(item.available_until || "")}"></label></div><p class="fine">Leave dates blank for flexible availability. Bookings cannot overlap approved rentals. Shortening this window declines pending requests outside it; approved rentals must remain included.</p><label class="checkbox-label"><input name="paused" type="checkbox" ${item.paused ? "checked" : ""}> Pause new rental requests</label></fieldset><p class="form-error" role="alert"></p><button class="dark full" type="submit">${editing ? "Save changes" : "Publish listing"} →</button></form>`,
+  <small class="fine">Separate service areas with commas. Set a single fee for dropping off the equipment.</small>${deliverySettings(item)}</div></fieldset><fieldset><legend>Availability</legend><div class="field-row"><label>Available from<input name="available_from" type="date" value="${escape(item.available_from || "")}"></label><label>Available until<input name="available_until" type="date" value="${escape(item.available_until || "")}"></label></div><p class="fine">Leave dates blank for flexible availability. Bookings cannot overlap approved rentals. Shortening this window declines pending requests outside it; approved rentals must remain included.</p><label class="checkbox-label"><input name="paused" type="checkbox" ${item.paused ? "checked" : ""}> Pause new rental requests</label></fieldset><p class="form-error" role="alert"></p><button class="dark full" type="submit">${editing ? "Save changes" : "Publish listing"} →</button></form>`,
   );
   const deliveryToggle = $("#listing-form").elements.delivery_enabled;
   function deliveryControls() {
@@ -498,6 +625,12 @@ function listItem(item = null) {
         photo: form.elements.remove_photo.checked ? "" : photo,
         paused: form.elements.paused.checked,
         delivery_enabled: form.elements.delivery_enabled.checked,
+        delivery_policy: {
+          weekdays: new FormData(form).getAll("serviceDay").map(Number),
+          from: data.deliveryFrom,
+          until: data.deliveryUntil,
+          notice: Number(data.deliveryNotice),
+        },
       },
       editing ? "PATCH" : "POST",
     );
@@ -608,6 +741,7 @@ function bookingCard(b, renting) {
     <h3>${escape(b.title)}</h3>
     <p>${escape(b.start)} → ${escape(b.end)} · <strong>${money(b.total)}</strong></p>
     <p>${renting ? "Owner: " + escape(b.owner) : "Renter: " + escape(b.renter)} · ${escape(b.area)}</p>
+    ${b.delivery ? `<p class="fine">Delivery · ${escape(b.delivery.state.replaceAll("_", " "))}</p>` : ""}
     ${upcoming && appointments ? `<ul class="card-appointments">${appointments}</ul>` : ""}
     <blockquote>${escape(b.message)}</blockquote>
     ${email ? `<p>${renting ? "Owner" : "Renter"} contact: <a class="contact-link" href="mailto:${encodeURIComponent(email)}">${escape(email)}</a></p>` : ""}
@@ -676,7 +810,7 @@ async function dashboard() {
     <div class="results-heading"><h1>Hi, ${escape(user.name.split(" ")[0])}.</h1><button class="outline" id="refresh-dashboard">Refresh rentals</button></div>
     <section class="rental-overview"><h2>Next actions</h2>
       ${actions.length ? notificationList(actions) : "<p>No action needed right now.</p>"}
-      <div class="dashboard-links"><a href="#notifications">View notifications</a><a href="#support">View support cases</a><a href="#finances">Transactions and earnings</a>${isAdmin ? "" : `<a href="#profile/${user.id}">My profile</a>`}</div>
+      <div class="dashboard-links"><a href="#notifications">View notifications</a><a href="#support">View support cases</a><a href="#finances">Transactions and earnings</a><a href="#saved">Saved equipment</a><a href="#demand">Owner opportunities</a>${isAdmin ? "" : `<a href="#profile/${user.id}">My profile</a>`}</div>
     </section>
     <div class="dashboard-stats"><div><strong>${data.listings.length}</strong><span>Your listings</span></div>
       <div><strong>${active}</strong><span>Active rentals</span></div>
@@ -761,6 +895,78 @@ async function financesPage() {
   wireForecast(data, $("#main"), money);
 }
 
+async function showInsights(hash, area = "") {
+  if (requireSignIn("Sign in to open this dashboard.")) return;
+  const endpoint = {
+    "#demand": "/api/demand",
+    "#saved": "/api/saved",
+    "#intelligence": "/api/admin/intelligence",
+    "#analyzer": "/api/finances",
+  }[hash];
+  const [data, areas] = await Promise.all([
+    api(
+      hash === "#demand"
+        ? endpoint + "?" + new URLSearchParams({ area })
+        : endpoint,
+    ),
+    hash === "#demand" ? api("/api/demand/areas") : [],
+  ]);
+  if (location.hash !== hash || !user) return;
+  const root = $("#main");
+  if (hash === "#demand") {
+    root.innerHTML = demandPage(data, areas, area, escape);
+    $("#demand-area").onchange = (event) =>
+      showInsights(hash, event.target.value).catch((e) => toast(e.message));
+  }
+  if (hash === "#intelligence") {
+    root.innerHTML = intelligencePage(data, { escape, money });
+    wireDeliveryEstimate(data, root, money);
+  }
+  if (hash === "#analyzer") {
+    root.innerHTML = analyzer(data, escape, money);
+    wireAnalyzer(data, root, money);
+  }
+  if (hash === "#saved") {
+    root.innerHTML = `<section class="dashboard"><h1>Saved equipment</h1><p>Your private shortlist.</p>
+    ${
+      data.length
+        ? `<ul class="updates-list">${data
+            .map(
+              (item) => `<li>
+      <div>${
+        item.archived
+          ? escape(item.title) + " · Removed by owner"
+          : `<a href="#listing/${item.id}" data-shortlisted>
+        <strong>${escape(item.title)}</strong><span>${escape(item.area)} · ${money(item.price)} per day${item.paused ? " · Paused" : ""}</span></a>`
+      }</div>
+      <button type="button" class="outline" data-unsave="${item.id}">Remove</button></li>`,
+            )
+            .join("")}</ul>`
+        : '<p class="empty">Save a listing while browsing to compare it later.</p>'
+    }
+    <a href="#browse">Browse equipment</a></section>`;
+    root.querySelectorAll("[data-shortlisted]").forEach((link) => {
+      link.onclick = () => {
+        detailReturn = "#saved";
+      };
+    });
+    root.querySelectorAll("[data-unsave]").forEach((button) => {
+      button.onclick = async () => {
+        try {
+          await send(
+            "/api/saved/" + button.dataset.unsave,
+            { saved: false },
+            "PATCH",
+          );
+          await showInsights(hash);
+        } catch (error) {
+          toast(error.message);
+        }
+      };
+    });
+  }
+}
+
 async function showProfile(id) {
   const profile = await api("/api/profiles/" + id);
   if (location.hash !== "#profile/" + id) return;
@@ -795,6 +1001,85 @@ async function showStaff(caseId) {
   $("#main").innerHTML = caseId
     ? staffCasePage(data, escape)
     : staffPage(data, { escape, money });
+  if ($("#case-triage"))
+    wireForm("#case-triage", async (body) => {
+      await send(
+        endpoint + "/triage",
+        { ...body, deadline: body.deadline ? body.deadline + "Z" : "" },
+        "PATCH",
+      );
+      await showStaff(caseId);
+      toast("Case assignment updated.");
+    });
+  if ($("#claim-case"))
+    $("#claim-case").onclick = async () => {
+      try {
+        const result = await send("/api/admin/claim", {});
+        location.hash = "staff-case/" + result.id;
+      } catch (error) {
+        toast(error.message);
+      }
+    };
+  if ($("#create-staff"))
+    wireForm("#create-staff", async (body) => {
+      await send("/api/admin/staff", body);
+      await showStaff();
+      toast("Staff account created.");
+    });
+  $("#main")
+    .querySelectorAll("[data-staff-account]")
+    .forEach((form) => {
+      wireForm("#" + form.id, async (body) => {
+        await send(
+          "/api/admin/staff/" + form.dataset.staffAccount,
+          { ...body, active: form.elements.active.checked },
+          "PATCH",
+        );
+        await showStaff();
+        toast("Staff access updated.");
+      });
+    });
+  $("#main")
+    .querySelectorAll("[data-refund],[data-reconcile],[data-transfer]")
+    .forEach((button) => {
+      button.onclick = async () => {
+        button.disabled = true;
+        const resultSlot = button.parentElement.querySelector(
+          "[data-provider-result]",
+        );
+        try {
+          if (button.dataset.transfer) {
+            await send(
+              "/api/admin/payments/" + button.dataset.transfer + "/transfer",
+              {},
+            );
+            resultSlot.textContent =
+              "Test transfer submitted. Awaiting signed provider confirmation.";
+          } else if (button.dataset.refund) {
+            await send(
+              "/api/admin/payments/" + button.dataset.refund + "/refund",
+              {},
+            );
+            resultSlot.textContent =
+              "Refund submitted. Awaiting signed provider confirmation.";
+          } else {
+            const result = await api(
+              "/api/admin/payments/" + button.dataset.reconcile + "/reconcile",
+            );
+            resultSlot.textContent =
+              (result.matches ? "Matched" : "Needs review") +
+              " · Local " +
+              result.local +
+              " · Stripe " +
+              result.provider;
+          }
+        } catch (error) {
+          resultSlot.textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      };
+    });
   if (caseId)
     wireForm("#staff-case-form", async (body) => {
       await send(endpoint, body);
@@ -844,6 +1129,8 @@ async function route() {
           '<section class="dashboard"><h1>My rentals</h1><a href="#dashboard">Back to My rentals</a></section>';
       await openRental(rental[1], rental[2], rental[3], hash);
     } else if (hash === "#finances") await financesPage();
+    else if (["#demand", "#saved", "#intelligence", "#analyzer"].includes(hash))
+      await showInsights(hash);
     else if (/^#profile\/\d+$/.test(hash)) await showProfile(hash.slice(9));
     else if (hash === "#staff") await showStaff();
     else if (/^#staff-case\/\d+$/.test(hash)) await showStaff(hash.slice(12));
@@ -879,7 +1166,8 @@ $("#modal").addEventListener("close", () => {
   ) {
     location.hash = recordReturn;
   } else if (!$("#modal").open && listingRoute()) {
-    history.replaceState(null, "", "/" + detailReturn);
+    if (detailReturn === "#saved") location.hash = "saved";
+    else history.replaceState(null, "", "/" + detailReturn);
   }
 });
 $(".close").onclick = () => $("#modal").close();
@@ -937,8 +1225,9 @@ window.addEventListener("hashchange", route);
   try {
     const data = await api("/api/me");
     user = data.user;
-    isAdmin = Boolean(data.isAdmin);
+    isAdmin = Boolean(data.staffRole || data.isAdmin);
     categories = data.categories;
+    equipment = data.equipment;
     commissionBps = data.commissionBps;
     account();
     await route();

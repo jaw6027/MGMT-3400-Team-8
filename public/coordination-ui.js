@@ -121,7 +121,7 @@ function appointment(b, phase, escape) {
     ${
       editable
         ? `<details><summary>Propose ${phase} arrangement</summary><form id="${phase}-proposal">
-      <label>${label} date and time<input name="at" required type="datetime-local" min="${toLocalInput(b.start + "T00:00Z")}" max="${toLocalInput(b.end + "T23:59Z")}" value="${baseline ? toLocalInput(baseline.appointment_at) : ""}"></label>
+      <label>${label} date and time<input name="at" required type="datetime-local" min="${toLocalInput(b.start + "T00:00Z")}" max="${toLocalInput(b.end + "T23:59Z")}" value="${baseline ? toLocalInput(baseline.appointment_at) : phase === "pickup" && b.delivery?.requestedAt ? toLocalInput(b.delivery.requestedAt) : ""}"></label>
       <small class="fine">Your time zone · ${escape(timeZone)}</small>
       <label>${label} location<input name="location" maxlength="250" required value="${escape(baseline?.location)}" placeholder="Meeting address or landmark"></label>
       <label>${label} instructions<textarea name="notes" maxlength="1000">${escape(baseline?.notes)}</textarea></label>
@@ -159,7 +159,13 @@ export function readiness(b, openIssues, needsIssue) {
   const report = b[phase];
   const required = [
     ["Reservation approved", approved, "overview"],
-    ["Demo payment recorded", b.payment === "demo_paid", "payment"],
+    [
+      b.payment === "stripe_test_paid"
+        ? "Stripe test payment confirmed"
+        : "Demo payment recorded",
+      ["demo_paid", "stripe_test_paid"].includes(b.payment),
+      "payment",
+    ],
     [
       `${isReturn ? "Return" : "Pickup"} condition checklists (${report.reports.length}/2)`,
       report.reports.length === 2,
@@ -177,14 +183,16 @@ export function readiness(b, openIssues, needsIssue) {
       report.reports.length === 2 && !openIssues && !needsIssue,
       "support",
     ]);
+  const appointment = [
+    `${isReturn ? "Return" : b.delivery?.requestedAt ? "Drop-off" : "Pickup"} time and location confirmed`,
+    approved && Boolean(b.schedule[phase].confirmed),
+    "coordination",
+  ];
   const optional = [
-    [
-      `${isReturn ? "Return" : "Pickup"} time and location confirmed`,
-      approved && Boolean(b.schedule[phase].confirmed),
-      "coordination",
-    ],
     ["Owner and renter contact available", Boolean(b.contact), "coordination"],
   ];
+  if (!isReturn && b.delivery?.requestedAt) required.push(appointment);
+  else optional.unshift(appointment);
   const done = required.filter(([, complete]) => complete).length;
   const row = ([
     label,
@@ -199,6 +207,6 @@ export function readiness(b, openIssues, needsIssue) {
     <p>${isReturn ? "Return" : "Pickup"} · <strong>${done} of ${required.length} required steps</strong></p>
     <progress value="${done}" max="${required.length}" aria-label="${phase} readiness"></progress>
     <h4>Required for ${isReturn ? "completion" : "handoff"}</h4><ul>${required.map(row).join("")}</ul>
-    <h4>Coordination and contact</h4><p class="fine">Recommended for a smooth handoff. An appointment is optional.</p><ul>${optional.map(row).join("")}</ul>
+    <h4>Coordination and contact</h4><p class="fine">Use the coordination record to review plans and participant contact details.</p><ul>${optional.map(row).join("")}</ul>
   </section>`;
 }

@@ -1,3 +1,4 @@
+import { defaultDelivery, deliveryPolicy, deliveryTime } from "./delivery.js";
 import { rentalPricing, demoProtectionFee } from "./public/pricing.js";
 
 const sum = (rows, value) => rows.reduce((total, row) => total + value(row), 0);
@@ -8,7 +9,8 @@ export function deliveryFields(body, fail, text) {
     typeof body.delivery_enabled !== "boolean"
   )
     fail("Choose whether this listing offers delivery.");
-  if (!body.delivery_enabled) return [0, 0, ""];
+  if (!body.delivery_enabled)
+    return [0, 0, "", JSON.stringify(defaultDelivery)];
   const amount = Number(body.delivery_fee);
   if (
     body.delivery_fee === "" ||
@@ -24,7 +26,12 @@ export function deliveryFields(body, fail, text) {
     .filter(Boolean);
   if (!areas.length || areas.length > 10)
     fail("Enter up to 10 neighborhoods or ZIP codes separated by commas.");
-  return [1, Math.round(amount * 100), areas.join(", ")];
+  return [
+    1,
+    Math.round(amount * 100),
+    areas.join(", "),
+    JSON.stringify(deliveryPolicy(body.delivery_policy, fail)),
+  ];
 }
 
 export function bookingQuote(listing, body, days, commissionBps, fail) {
@@ -47,6 +54,29 @@ export function bookingQuote(listing, body, days, commissionBps, fail) {
     (!listing.delivery_enabled || !deliveryArea)
   )
     fail("Choose a neighborhood or ZIP code served by this owner.", 409);
+  const policy =
+    fulfillment === "delivery" && listing.delivery_policy
+      ? JSON.parse(listing.delivery_policy)
+      : defaultDelivery;
+  const deliveryAt = fulfillment === "delivery" ? body.deliveryAt || "" : "";
+  if (fulfillment === "delivery") {
+    if (
+      !deliveryAt &&
+      (policy.weekdays.length ||
+        policy.notice ||
+        policy.from !== "00:00" ||
+        policy.until !== "23:59")
+    )
+      fail("Choose a requested delivery time that fits this listing.", 409);
+    if (deliveryAt)
+      deliveryTime({
+        at: deliveryAt,
+        start: body.start,
+        end: body.end,
+        policy,
+        fail,
+      });
+  }
   return {
     ...rentalPricing({
       equipment: listing.price * days,
@@ -57,6 +87,8 @@ export function bookingQuote(listing, body, days, commissionBps, fail) {
     }),
     fulfillment,
     deliveryArea,
+    deliveryAt,
+    deliveryPolicy: policy,
     protectionSelected: Boolean(body.protection),
   };
 }
@@ -264,7 +296,9 @@ export function createCommerce(db) {
       repeatBookings: sum([...renters.values()], (count) =>
         Math.max(0, count - 1),
       ),
-      unitemized: completed.length - itemized.length,
+      unitemized:
+        completed.filter((b) => b.payment === "demo_paid").length -
+        itemized.length,
     };
   }
 

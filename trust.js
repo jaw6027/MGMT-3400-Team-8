@@ -1,3 +1,4 @@
+import { createOperations } from "./operations.js";
 export function createTrust(db, { fail, text, passwordHash, matches, admin }) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS staff_accounts(user_id INTEGER PRIMARY KEY REFERENCES users(id));
@@ -76,9 +77,13 @@ export function createTrust(db, { fail, text, passwordHash, matches, admin }) {
     }
   }
 
-  function isAdmin(user) {
-    return adminId !== null && user?.id === adminId;
-  }
+  const operations = createOperations(db, {
+    fail,
+    text,
+    passwordHash,
+    bootstrap: adminId,
+  });
+  const isAdmin = (user) => operations.role(user) === "administrator";
 
   const verified = `b.status='approved' AND b.stage='completed'
     AND NOT EXISTS(SELECT 1 FROM damage_issues i WHERE i.booking_id=b.id AND i.status<>'resolved')`;
@@ -186,7 +191,14 @@ export function createTrust(db, { fail, text, passwordHash, matches, admin }) {
       FROM damage_issues d JOIN bookings b ON b.id=d.booking_id JOIN listings l ON l.id=b.listing_id
       WHERE d.status<>'resolved' ORDER BY (escalation='escalated') DESC,d.id DESC`,
       )
-      .all();
+      .all()
+      .map((row) => ({ ...row, ...operations.caseMeta(row.id) }))
+      .sort(
+        (a, b) =>
+          b.overdue - a.overdue ||
+          ["urgent", "high", "normal", "low"].indexOf(a.priority) -
+            ["urgent", "high", "normal", "low"].indexOf(b.priority),
+      );
   }
 
   function staffCase(id) {
@@ -199,6 +211,8 @@ export function createTrust(db, { fail, text, passwordHash, matches, admin }) {
     if (!issue) fail("Support case not found.", 404);
     return {
       ...issue,
+      triage: operations.caseMeta(issue.id),
+      assignees: operations.caseStaff(),
       history: db
         .prepare(
           "SELECT role,status,notes,created_at FROM damage_events WHERE issue_id=? ORDER BY id",
@@ -206,7 +220,7 @@ export function createTrust(db, { fail, text, passwordHash, matches, admin }) {
         .all(issue.id),
       staff: db
         .prepare(
-          "SELECT action,notes,created_at FROM staff_case_events WHERE issue_id=? ORDER BY id",
+          "SELECT e.action,e.notes,e.created_at,u.name AS actor FROM staff_case_events e JOIN users u ON u.id=e.admin_id WHERE e.issue_id=? ORDER BY e.id",
         )
         .all(issue.id),
       inspections: db
@@ -275,6 +289,7 @@ export function createTrust(db, { fail, text, passwordHash, matches, admin }) {
 
   return {
     isAdmin,
+    operations,
     reservedEmail: (email) => email === adminEmail,
     profile,
     saveBio,

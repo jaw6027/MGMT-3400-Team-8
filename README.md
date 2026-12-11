@@ -97,4 +97,30 @@ This is a single-server class prototype. Appointments store a shared UTC time an
 
 For a public deployment, configure HTTPS, durable database backups, account recovery and verification, and a dispute and abuse response process. Use `NODE_ENV=production` behind HTTPS for secure session cookies. Use `SEED_DEMO=false` with a new database to omit the shared demo accounts.
 
-For a future Stripe Connect integration, use hosted checkout and onboarding. Store provider event IDs and payment, refund, and transfer references alongside booking references. Verify webhook signatures, handle duplicate and out-of-order events, reconcile provider balances, and keep transfer eligibility tied to completed rentals. Define the dispute and refund policy and verify the provider account configuration before enabling live mode.
+## Operations release
+
+### Stripe test checkout
+
+Demo payments are available with no extra configuration. Optional Stripe test checkout uses Stripe-hosted Checkout and card-only payment methods. Use an isolated database and Stripe test accounts when enabling it.
+
+- Set `NEIGHBORRENT_STRIPE_TEST_KEY` to a Stripe test secret key, `NEIGHBORRENT_STRIPE_WEBHOOK_SECRET` to the signing secret for the endpoint, and `NEIGHBORRENT_PAYMENT_ORIGIN` to the canonical application origin without a trailing slash. Set credentials through the deployment environment.
+- Configure `POST /api/payments/stripe/webhook` in the Stripe test account, or forward the test events from the Stripe CLI to your local server. Subscribe to `checkout.session.completed`, `checkout.session.expired`, `payment_intent.payment_failed`, `refund.created`, `refund.updated`, `refund.failed`, `transfer.created`, and `transfer.reversed`.
+- Optionally set `NEIGHBORRENT_STRIPE_TEST_OWNER_ACCOUNTS` to a JSON object mapping NeighborRent owner user IDs to provisioned Stripe Connect **test** account IDs. The platform uses separate charges and transfers. Finance staff can submit the owner allocation after rental completion. The transfer is to the connected test account balance. Bank payouts and connected account onboarding are outside this integration.
+- Browser redirects only return to the rental. Signed webhooks update the booking and transaction state. The server validates mode, amount, currency, and provider references. Retried checkouts, refunds, and transfers reuse stable idempotency keys. If a test checkout is open, close it and wait for the expiry event before using demo payment or cancelling. If an approved reservation is cancelled after a confirmed test payment, finance submits its queued full test refund. Reconciliation compares the local record to Stripe and records an available test processing fee. Failed refunds require staff reconciliation.
+- Keep the public origin and same-origin request protection correctly configured on the HTTP server or reverse proxy. A hosted checkout requires a reachable webhook and authenticated routes.
+
+**Live activation requires code and operational review.** The current adapter rejects live secret keys and live webhook events. Before enabling live mode, provision and verify a Stripe Connect platform account, supported countries/currencies and live connected accounts, use hosted Connect onboarding, configure a live signing endpoint and credentials with strict mode separation, and implement settlement/payout reconciliation, monitoring, refunds and chargebacks. Remove simulated fees from live quotes unless the corresponding services are in place. Verify applicable terms, tax collection and fund flow with the payment provider. The tests use a mocked provider and actual signature verification in the app.
+
+### Staff permissions
+
+Provision the bootstrap administrator using the two existing staff environment settings. The administrator can create dedicated staff accounts, change roles, and suspend accounts. Support representatives handle rental cases and review reports. Dispute specialists handle cases. Finance managers can reconcile test transactions, issue eligible test refunds and transfers, and view marketplace intelligence. Administrators have all permissions. Suspensions and role changes invalidate sessions. Share initial staff credentials securely. Email invitations and MFA are outside this release.
+
+The case queue prioritizes overdue work, then urgency. Authorized case staff can assign cases, set priorities and UTC escalation deadlines, review evidence, add internal notes, and claim the next unassigned case. Workload shows open, overdue, and resolved assignments. Staff activities remain private. Participant agreement and financial controls continue to govern closure and funds.
+
+### Delivery, demand, and profitability
+
+Owners set listing-level service areas, flat fees, weekly UTC service days/hours, and minimum notice. Rental availability supplies the date bounds. Renters can request a drop-off in the quote. The agreed appointment stays in the Coordination Center, and an owner can mark preparing, out for delivery, and delivered after confirmation and payment. Return and completion still use the existing condition and dispute rules. The owner coordinates physical delivery.
+
+My rentals links to private saved equipment and owner opportunities. The no-results screen lets a signed-in renter register interest in a controlled equipment category or item. Owner demand shows aggregate 30-day signals and bookable supply by area. Searches and interests are deduplicated by account and day. Sample listings and shared demo accounts are excluded from the new intelligence metrics.
+
+Finance and administrators can open the Rental Intelligence Dashboard for request trends, category performance, low-conversion listings, repeat renters, average quoted rental value and contribution, delivery fee and expense scenarios, and case resolution times. Case times come from recorded resolution events. The Profitability Analyzer compares two 30-day scenarios with daily price, available days, occupancy, commission, delivery fees/expenses and other costs. It can preload an owner's actual free days and current price.

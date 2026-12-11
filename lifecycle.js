@@ -1,3 +1,5 @@
+import { createDelivery } from "./delivery.js";
+import { createPayments } from "./payments.js";
 import { createHash } from "node:crypto";
 import { createCoordination } from "./coordination.js";
 import { createCommerce } from "./commerce.js";
@@ -5,7 +7,10 @@ import { createCommerce } from "./commerce.js";
 const conditionItems = ["body", "operation", "accessories"];
 const itemStates = ["good", "issue", "not_applicable"];
 
-export function createLifecycle(db, { fail, text, today, validatePhoto }) {
+export function createLifecycle(
+  db,
+  { fail, text, today, validatePhoto, provider },
+) {
   const columns = new Set(
     db
       .prepare("PRAGMA table_info(bookings)")
@@ -62,6 +67,8 @@ export function createLifecycle(db, { fail, text, today, validatePhoto }) {
   `);
   const coordination = createCoordination(db, { fail, text });
   const commerce = createCommerce(db);
+  const payments = createPayments(db, { provider, fail, today });
+  const delivery = createDelivery(db, fail);
   const issueKinds = [
     "damage",
     "missing_accessory",
@@ -93,6 +100,7 @@ export function createLifecycle(db, { fail, text, today, validatePhoto }) {
       openIssues: openIssueCount(b.id),
       supportRevision,
       schedule: coordination.schedule(b.id),
+      delivery: delivery.status(b, coordination.schedule(b.id)),
       inspections: {
         pickup: inspectionSummary(b.id, "pickup"),
         return: inspectionSummary(b.id, "return"),
@@ -169,11 +177,13 @@ export function createLifecycle(db, { fail, text, today, validatePhoto }) {
     return {
       ...serialize(record),
       transaction: commerce.transaction(b),
+      providerPayment: payments.record(b),
       contact:
         approved && renter_email && owner_email
           ? { owner: owner_email, renter: renter_email }
           : null,
       schedule: coordination.schedule(b.id, true),
+      delivery: delivery.status(b, coordination.schedule(b.id)),
       role: b.owner_id === userId ? "owner" : "renter",
       pickup: inspection(b.id, "pickup"),
       return: inspection(b.id, "return"),
@@ -206,6 +216,13 @@ export function createLifecycle(db, { fail, text, today, validatePhoto }) {
             fail("Only the renter can record demo payment.", 403);
           if (b.stage !== "reserved" || b.end < today())
             fail("This reservation cannot be paid now.", 409);
+          if (payments.blocksDemo(b.id))
+            fail(
+              "Close the Stripe test checkout before using a demo payment.",
+              409,
+            );
+          if (!["unpaid", "demo_paid"].includes(b.payment))
+            fail("This rental already uses Stripe test checkout.", 409);
           db.prepare(
             "UPDATE bookings SET payment='demo_paid' WHERE id=? AND payment='unpaid'",
           ).run(b.id);
@@ -277,9 +294,24 @@ export function createLifecycle(db, { fail, text, today, validatePhoto }) {
             );
           break;
         }
-        case "appointment":
+        case "delivery":
+          delivery.advance(b, role, body.state, coordination.schedule(b.id));
+          break;
+        case "appointment": {
+          const schedule = coordination.schedule(b.id);
+          if (
+            body.phase === "pickup" &&
+            ["out_for_delivery", "delivered"].includes(
+              delivery.status(b, schedule)?.state,
+            )
+          )
+            fail(
+              "The drop-off can no longer be rescheduled after dispatch.",
+              409,
+            );
           coordination.change(b, role, body);
           break;
+        }
         case "issue": {
           if (!issueKinds.includes(body.kind)) fail("Choose an issue type.");
           const notes = text(body.notes, "Issue description", 1000);
@@ -336,7 +368,7 @@ export function createLifecycle(db, { fail, text, today, validatePhoto }) {
           db.prepare("UPDATE bookings SET stage='completed' WHERE id=?").run(
             b.id,
           );
-          commerce.earn(b);
+          if (b.payment === "demo_paid") commerce.earn(b);
           break;
         }
         default:
@@ -352,9 +384,15 @@ export function createLifecycle(db, { fail, text, today, validatePhoto }) {
 
   function checkPhase(b, phase) {
     if (phase === "pickup") {
+      const quote = b.quote ? JSON.parse(b.quote) : null;
+      if (quote?.deliveryAt && !coordination.schedule(b.id).pickup.confirmed)
+        fail(
+          "Confirm the requested drop-off before recording delivery condition.",
+          409,
+        );
       if (
         b.stage !== "reserved" ||
-        b.payment !== "demo_paid" ||
+        !["demo_paid", "stripe_test_paid"].includes(b.payment) ||
         today() < b.start ||
         today() > b.end
       )
@@ -415,6 +453,7 @@ export function createLifecycle(db, { fail, text, today, validatePhoto }) {
 
   return {
     commerce,
+    payments,
     lookup,
     details,
     mutate,

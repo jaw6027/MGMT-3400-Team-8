@@ -1,3 +1,5 @@
+import { createIntelligence, equipment } from "./intelligence.js";
+import { stripeSandbox } from "./payments.js";
 import express from "express";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -130,6 +132,7 @@ function text(value, label, max = 200) {
 export function createApp(
   filename = process.env.DATABASE_PATH || "data/marketplace.sqlite",
   {
+    provider = stripeSandbox(),
     admin = {
       email: process.env.NEIGHBORRENT_ADMIN_EMAIL,
       password: process.env.NEIGHBORRENT_ADMIN_PASSWORD,
@@ -161,6 +164,7 @@ export function createApp(
     ["delivery_enabled", "INTEGER NOT NULL DEFAULT 0"],
     ["delivery_fee", "INTEGER NOT NULL DEFAULT 0"],
     ["delivery_areas", "TEXT NOT NULL DEFAULT ''"],
+    ["delivery_policy", "TEXT NOT NULL DEFAULT ''"],
   ]) {
     if (!columns.has(name))
       db.exec(`ALTER TABLE listings ADD COLUMN ${name} ${type}`);
@@ -179,6 +183,7 @@ export function createApp(
     text,
     today,
     validatePhoto,
+    provider,
   });
   if (
     process.env.SEED_DEMO !== "false" &&
@@ -261,8 +266,17 @@ export function createApp(
       add.run(...row);
   }
   const trust = createTrust(db, { fail, text, passwordHash, matches, admin });
+  const intelligence = createIntelligence(db, fail);
   const app = express();
   app.disable("x-powered-by");
+  app.post(
+    "/api/payments/stripe/webhook",
+    express.raw({ type: "application/json", limit: "256kb" }),
+    (req, res) => {
+      lifecycle.payments.webhook(req.body, req.get("stripe-signature"));
+      res.json({ received: true });
+    },
+  );
   app.use(express.json({ limit: "3mb" }));
   app.use((req, res, next) => {
     res.set("X-Content-Type-Options", "nosniff");
@@ -289,6 +303,8 @@ export function createApp(
           "SELECT u.id,u.name,u.email FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token=? AND s.expires>?",
         )
         .get(hash(token), Date.now());
+    if (req.user && trust.operations.disabled(req.user.id))
+      req.user = undefined;
     next();
   });
   const auth = (req, res, next) =>
@@ -328,8 +344,10 @@ export function createApp(
     res.json({
       user: req.user || null,
       categories,
+      equipment,
       commissionBps,
       isAdmin: trust.isAdmin(req.user),
+      staffRole: trust.operations.role(req.user),
     }),
   );
   app.post("/api/auth/register", (req, res) => {
@@ -358,12 +376,17 @@ export function createApp(
     const email = text(req.body.email, "Email", 200).toLowerCase(),
       password = text(req.body.password, "Password", 128),
       user = db.prepare("SELECT * FROM users WHERE email=?").get(email);
-    if (!user || !matches(password, user.password))
+    if (
+      !user ||
+      !matches(password, user.password) ||
+      trust.operations.disabled(user.id)
+    )
       fail("Email or password is incorrect.", 401);
     session(res, user.id);
     res.json({
       user: { id: user.id, name: user.name, email: user.email },
       isAdmin: trust.isAdmin(user),
+      staffRole: trust.operations.role(user),
     });
   });
   app.post("/api/logout", (req, res) => {
@@ -427,6 +450,7 @@ export function createApp(
       price_desc: "l.price DESC,l.id DESC",
     };
     if (!Object.hasOwn(orders, sort)) fail("Choose a valid sort order.");
+    intelligence.search(req.user?.id, category);
     res.json(db.prepare(sql + " ORDER BY " + orders[sort]).all(...args));
   });
   app.get("/api/listings/:id", (req, res) => {
@@ -440,7 +464,13 @@ export function createApp(
         "SELECT start,end FROM bookings WHERE listing_id=? AND status='approved' AND end>=? ORDER BY start",
       )
       .all(item.id, today());
-    res.json({ ...item, reserved, overdue: Boolean(overdue.get(item.id)) });
+    intelligence.view(req.user?.id, item);
+    res.json({
+      ...item,
+      reserved,
+      overdue: Boolean(overdue.get(item.id)),
+      saved: intelligence.isSaved(req.user?.id, item.id),
+    });
   });
   app.get("/api/listings/:id/comparable", (req, res) => {
     const item = db
@@ -468,7 +498,7 @@ export function createApp(
     const values = listingFields(req.body);
     const result = db
       .prepare(
-        "INSERT INTO listings(owner_id,title,category,area,price,description,photo,available_from,available_until,paused,care_notes,delivery_enabled,delivery_fee,delivery_areas) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO listings(owner_id,title,category,area,price,description,photo,available_from,available_until,paused,care_notes,delivery_enabled,delivery_fee,delivery_areas,delivery_policy) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
       )
       .run(req.user.id, ...values);
     res
@@ -494,6 +524,9 @@ export function createApp(
         paused: !!item.paused,
         delivery_enabled: !!item.delivery_enabled,
         delivery_fee: item.delivery_fee / 100,
+        delivery_policy: item.delivery_policy
+          ? JSON.parse(item.delivery_policy)
+          : undefined,
         ...req.body,
       });
     const from = values[6],
@@ -512,7 +545,7 @@ export function createApp(
     db.exec("BEGIN IMMEDIATE");
     try {
       db.prepare(
-        "UPDATE listings SET title=?,category=?,area=?,price=?,description=?,photo=?,available_from=?,available_until=?,paused=?,care_notes=?,delivery_enabled=?,delivery_fee=?,delivery_areas=? WHERE id=?",
+        "UPDATE listings SET title=?,category=?,area=?,price=?,description=?,photo=?,available_from=?,available_until=?,paused=?,care_notes=?,delivery_enabled=?,delivery_fee=?,delivery_areas=?,delivery_policy=? WHERE id=?",
       ).run(...values, item.id);
       db.prepare(
         "UPDATE bookings SET status='declined' WHERE listing_id=? AND status='pending' AND ((?<>'' AND start<?) OR (?<>'' AND end>?))",
@@ -637,7 +670,38 @@ export function createApp(
   });
   app.get("/api/finances", auth, (req, res) => {
     res.set("Cache-Control", "no-store");
-    res.json(lifecycle.commerce.ownerView(req.user.id, commissionBps, today()));
+    const data = lifecycle.commerce.ownerView(
+      req.user.id,
+      commissionBps,
+      today(),
+    );
+    res.json({
+      ...data,
+      history: data.history.map((row) => ({
+        ...row,
+        providerPayment: lifecycle.payments.record(row),
+      })),
+    });
+  });
+  app.get("/api/demand", auth, (req, res) => {
+    const area = req.query.area ?? "";
+    if (typeof area !== "string" || area.length > 80)
+      fail("Choose a valid area.");
+    res.json(intelligence.demand(area));
+  });
+  app.get("/api/demand/areas", auth, (req, res) =>
+    res.json(intelligence.areas()),
+  );
+  app.post("/api/demand", auth, (req, res) =>
+    res.status(201).json(intelligence.interest(req.user.id, req.body ?? {})),
+  );
+  app.get("/api/saved", auth, (req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.json(intelligence.saved(req.user.id));
+  });
+  app.patch("/api/saved/:id", auth, (req, res) => {
+    intelligence.save(req.user.id, Number(req.params.id), req.body?.saved);
+    res.json({ ok: true });
   });
   app.get("/api/notifications", auth, (req, res) => {
     res.set("Cache-Control", "no-store");
@@ -677,30 +741,105 @@ export function createApp(
   });
   app.use("/api/admin", auth, (req, res, next) => {
     res.set("Cache-Control", "no-store");
-    if (!trust.isAdmin(req.user))
+    if (!trust.operations.role(req.user))
       fail("Authorized staff access is required.", 403);
     next();
   });
+  const permit = (permission) => (req, res, next) => {
+    if (!trust.operations.allowed(req.user, permission))
+      fail("Your staff role cannot perform this action.", 403);
+    next();
+  };
   app.get("/api/admin/overview", (req, res) => {
+    const can = (permission) => trust.operations.allowed(req.user, permission);
     res.json({
-      business: lifecycle.commerce.business(),
-      cases: trust.staffQueue(),
-      reviewReports: trust.moderationQueue(),
+      business: can("finance") ? lifecycle.commerce.business() : null,
+      provider: can("finance") ? lifecycle.payments.queue() : [],
+      cases: can("cases") ? trust.staffQueue() : [],
+      workload: can("cases") ? trust.operations.workload() : [],
+      reviewReports: can("moderation") ? trust.moderationQueue() : [],
+      accounts: can("accounts") ? trust.operations.accounts(true) : [],
+      permissions: [
+        "finance",
+        "cases",
+        "moderation",
+        "accounts",
+        "intelligence",
+      ].filter(can),
     });
   });
-  app.get("/api/admin/cases/:id", (req, res) =>
+  app.get("/api/admin/intelligence", permit("intelligence"), (req, res) =>
+    res.json(intelligence.rentalIntelligence()),
+  );
+  app.get("/api/admin/cases/:id", permit("cases"), (req, res) =>
     res.json(trust.staffCase(req.params.id)),
   );
-  app.post("/api/admin/cases/:id", (req, res) =>
+  app.post("/api/admin/cases/:id", permit("cases"), (req, res) =>
     res.json(trust.staffUpdate(req.params.id, req.user.id, req.body ?? {})),
   );
-  app.post("/api/admin/review-reports/:id", (req, res) => {
-    trust.moderate(req.params.id, req.user.id, req.body ?? {});
+  app.patch("/api/admin/cases/:id/triage", permit("cases"), (req, res) => {
+    trust.operations.triage(Number(req.params.id), req.user.id, req.body ?? {});
+    res.json(trust.staffCase(req.params.id));
+  });
+  app.post("/api/admin/claim", permit("cases"), (req, res) =>
+    res.json({ id: trust.operations.claim(req.user.id) }),
+  );
+  app.post("/api/admin/staff", permit("accounts"), (req, res) =>
+    res
+      .status(201)
+      .json({ id: trust.operations.createAccount(req.body ?? {}) }),
+  );
+  app.patch("/api/admin/staff/:id", permit("accounts"), (req, res) => {
+    trust.operations.updateAccount(
+      Number(req.params.id),
+      req.user.id,
+      req.body ?? {},
+    );
     res.json({ ok: true });
   });
+  app.post(
+    "/api/admin/payments/:id/refund",
+    permit("finance"),
+    async (req, res) => {
+      await lifecycle.payments.refund(Number(req.params.id));
+      res.json({ awaitingWebhook: true });
+    },
+  );
+  app.post(
+    "/api/admin/payments/:id/transfer",
+    permit("finance"),
+    async (req, res) => {
+      await lifecycle.payments.transfer(Number(req.params.id));
+      res.json({ awaitingWebhook: true });
+    },
+  );
+  app.get(
+    "/api/admin/payments/:id/reconcile",
+    permit("finance"),
+    async (req, res) =>
+      res.json(await lifecycle.payments.reconcile(Number(req.params.id))),
+  );
+  app.post(
+    "/api/admin/review-reports/:id",
+    permit("moderation"),
+    (req, res) => {
+      trust.moderate(req.params.id, req.user.id, req.body ?? {});
+      res.json({ ok: true });
+    },
+  );
   app.get("/api/support", auth, (req, res) => {
     res.set("Cache-Control", "no-store");
     res.json(lifecycle.supportQueue(req.user.id));
+  });
+  app.post("/api/bookings/:id/checkout", auth, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.json(
+      await lifecycle.payments.checkout(Number(req.params.id), req.user.id),
+    );
+  });
+  app.post("/api/bookings/:id/checkout/expire", auth, async (req, res) => {
+    await lifecycle.payments.expire(Number(req.params.id), req.user.id);
+    res.json({ awaitingWebhook: true });
   });
   app.get("/api/bookings/:id/lifecycle", auth, (req, res) => {
     res.set("Cache-Control", "no-store");
@@ -764,6 +903,7 @@ export function createApp(
           "UPDATE bookings SET status='declined' WHERE listing_id=? AND id<>? AND status='pending' AND start<=? AND end>=?",
         ).run(b.listing_id, b.id, b.end, b.start);
       }
+      if (status === "cancelled") lifecycle.payments.beforeCancel(b);
       const payment =
         status === "cancelled" && b.payment === "demo_paid"
           ? "demo_void"

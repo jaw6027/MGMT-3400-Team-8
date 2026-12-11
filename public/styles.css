@@ -1439,3 +1439,21 @@ header nav a[aria-current="page"] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.delivery-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem .85rem;
+}
+.delivery-days label {
+  margin: 0;
+}
+[data-scenario] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
+  gap: .5rem;
+}
+#interest-form {
+  max-width: 390px;
+  margin-inline: auto;
+}

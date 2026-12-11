@@ -1,3 +1,4 @@
+import { defaultDelivery, deliveryTime } from "./delivery.js";
 const phases = ["pickup", "return"];
 const reminderHours = 24;
 
@@ -75,6 +76,15 @@ export function createCoordination(db, { fail, text }) {
     if (operation === "propose") {
       const { at } = body;
       validateTime(b, phase, at, state);
+      const quote = b.quote ? JSON.parse(b.quote) : null;
+      if (phase === "pickup" && quote?.fulfillment === "delivery")
+        deliveryTime({
+          at,
+          start: b.start,
+          end: b.end,
+          policy: quote.deliveryPolicy ?? defaultDelivery,
+          fail,
+        });
       const location = text(body.location, "Handoff location", 250);
       const notes = body.notes
         ? text(body.notes, "Handoff instructions", 1000)
@@ -108,6 +118,16 @@ export function createCoordination(db, { fail, text }) {
       fail("Choose a time within the approved reservation dates.", 409);
     if (Date.parse(at) <= Date.now())
       fail("Choose an appointment in the future.", 409);
+    const quote = b.quote ? JSON.parse(b.quote) : null;
+    if (phase === "pickup" && quote?.fulfillment === "delivery")
+      deliveryTime({
+        at,
+        start: b.start,
+        end: b.end,
+        policy: quote.deliveryPolicy ?? defaultDelivery,
+        fail,
+        notice: false,
+      });
     const counterpart =
       state[phase === "pickup" ? "return" : "pickup"].confirmed?.appointment_at;
     if (
@@ -226,7 +246,7 @@ export function createCoordination(db, { fail, text }) {
       }
       if (
         b.stage === "reserved" &&
-        b.payment === "demo_paid" &&
+        ["demo_paid", "stripe_test_paid"].includes(b.payment) &&
         b.start <= nowDay &&
         b.end >= nowDay &&
         b.inspections.pickup.confirmed < 2

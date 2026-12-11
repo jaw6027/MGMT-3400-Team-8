@@ -34,7 +34,7 @@ export function rentalStage(b) {
   if (b.stage === "active") return "Active · return due";
   if (b.end < new Date().toISOString().slice(0, 10))
     return "Reservation window ended";
-  return b.payment === "demo_paid"
+  return ["demo_paid", "stripe_test_paid"].includes(b.payment)
     ? "Pickup upcoming"
     : "Awaiting demo payment";
 }
@@ -47,7 +47,12 @@ export function dashboardSummary(bookings) {
   );
   return [
     ["Awaiting payment", upcoming.filter((b) => b.payment === "unpaid")],
-    ["Upcoming pickups", upcoming.filter((b) => b.payment === "demo_paid")],
+    [
+      "Upcoming pickups",
+      upcoming.filter((b) =>
+        ["demo_paid", "stripe_test_paid"].includes(b.payment),
+      ),
+    ],
     ["Active and due back", approved.filter((b) => b.stage === "active")],
     ["Returned · review", approved.filter((b) => b.stage === "returned")],
     ["Rentals with issues", approved.filter((b) => b.openIssues > 0)],
@@ -195,7 +200,7 @@ export async function rentalRecord(
       )
         return "";
       return `<section class="record-section" id="rental-pickup" tabindex="-1"><h3>Pickup condition</h3>
-        <p>Pickup condition checks require demo payment and an agreed rental date.</p></section>`;
+        <p>Pickup condition checks require payment, an agreed rental date, and confirmation for a requested drop-off.</p></section>`;
     }
     return `<section class="record-section" id="rental-${phase}" tabindex="-1"><h3>${phase === "pickup" ? "Pickup" : "Return"} condition</h3>
       <p>${["owner", "renter"].map((role) => `${title(role)}: ${confirmed.includes(role) ? "confirmed" : "awaiting confirmation"}`).join(" · ")}</p>
@@ -307,11 +312,16 @@ export async function rentalRecord(
     const scroll = dialog.open ? dialog.scrollTop : 0;
     const accepted = b.status === "approved";
     const demoPaid = b.payment === "demo_paid";
+    const paid = demoPaid || b.payment === "stripe_test_paid";
+    const test = b.providerPayment;
+    const testOpen =
+      test && ["initiated", "open", "failed"].includes(test.state);
     const canPay = accepted && b.stage === "reserved" && b.end >= today();
     const pickup =
       accepted &&
       b.stage === "reserved" &&
-      demoPaid &&
+      paid &&
+      (!b.delivery?.requestedAt || Boolean(b.schedule.pickup.confirmed)) &&
       b.start <= today() &&
       b.end >= today();
     const returning = accepted && b.stage === "active";
@@ -341,13 +351,50 @@ export async function rentalRecord(
       </nav>
       ${readiness(b, openIssues, needsIssue)}
       ${coordinationSection(b, escape)}
+      ${
+        b.delivery
+          ? `<section class="record-section"><h3>Owner delivery status</h3>
+        ${b.delivery.requestedAt ? `<p>Requested drop-off · ${escape(b.delivery.requestedAt.replace("T", " ").replace("Z", " UTC"))}</p>` : ""}
+        <p>Status · ${escape(b.delivery.state.replaceAll("_", " "))}</p>
+        ${
+          b.delivery.history.length
+            ? `<ol>${b.delivery.history
+                .map(
+                  (event) =>
+                    `<li>${escape(event.state.replaceAll("_", " "))} · ${recordedTime(event.recorded_at)}</li>`,
+                )
+                .join("")}</ol>`
+            : ""
+        }
+        ${
+          b.role === "owner" &&
+          paid &&
+          b.stage === "reserved" &&
+          ["confirmed", "preparing", "out_for_delivery"].includes(
+            b.delivery.state,
+          )
+            ? action(
+                {
+                  confirmed: "Mark preparing",
+                  preparing: "Mark out for delivery",
+                  out_for_delivery: "Mark delivered",
+                }[b.delivery.state],
+                "delivery",
+                `data-status="${{ confirmed: "preparing", preparing: "out_for_delivery", out_for_delivery: "delivered" }[b.delivery.state]}"`,
+              )
+            : ""
+        }</section>`
+          : ""
+      }
       ${b.pricing?.protectionSelected ? '<p class="fine">Demo protection selected. No insurance coverage, damage benefits, or claims are provided.</p>' : ""}
       ${b.contact ? `<p class="rental-contact">Other participant: <a href="mailto:${encodeURIComponent(b.role === "renter" ? b.contact.owner : b.contact.renter)}">${escape(b.role === "renter" ? b.contact.owner : b.contact.renter)}</a></p>` : ""}
       ${b.care_notes ? `<details><summary>Owner’s equipment care notes</summary>${note(b.care_notes)}</details>` : ""}
-      <section class="record-section" id="rental-payment" tabindex="-1"><h3>Demonstration payment</h3>
+      <section class="record-section" id="rental-payment" tabindex="-1"><h3>${test?.state && test.state !== "expired" ? "Stripe test payment" : "Demonstration payment"}</h3>
       <p>${
-        demoPaid
-          ? "Demo payment recorded."
+        paid
+          ? demoPaid
+            ? "Demo payment recorded."
+            : "Stripe test payment confirmed by webhook."
           : b.payment === "demo_void"
             ? "Demo payment voided on cancellation."
             : canPay
@@ -357,8 +404,19 @@ export async function rentalRecord(
                 : "No payment is due."
       }
         No funds or card details are collected.</p>
-      ${receipt(b, money, b.pricing ? priceBreakdown(b.pricing, money) : "")}
-      ${canPay && !demoPaid && b.role === "renter" ? action("Record demo payment", "pay") : ""}
+      ${
+        !test?.state || test.state === "expired"
+          ? receipt(b, money, b.pricing ? priceBreakdown(b.pricing, money) : "")
+          : `<div class="demo-receipt"><p>Test checkout: ${escape(test.state)}${test.state === "failed" ? " · Retry in hosted checkout." : ""}.
+        Refund: ${escape(test.refund ?? "none")}. Owner transfer: ${test.payout === "eligible_test" ? "eligible in test mode" : escape(test.payout.replaceAll("_", " "))}.
+        Processing fee: ${test.fee === null ? "awaiting reconciliation" : money(test.fee)}.</p>
+        ${test.fee !== null && b.pricing && test.state === "paid" ? `<p>Test commission after recorded processing fee · ${money(b.pricing.contribution - test.fee)}</p>` : ""}
+        ${test.history.length ? `<ol>${test.history.map((entry) => `<li>${escape(entry.state)} · ${recordedTime(entry.updated_at)} · ${entry.verified_events} received events</li>`).join("")}</ol>` : ""}
+        ${b.pricing ? priceBreakdown(b.pricing, money) : ""}</div>`
+      }
+      ${canPay && b.payment === "unpaid" && b.role === "renter" && !testOpen ? action("Record demo payment", "pay") : ""}
+      ${canPay && b.payment === "unpaid" && b.role === "renter" && test?.enabled ? action(testOpen ? "Resume Stripe test checkout" : "Open Stripe test checkout", "checkout") : ""}
+      ${testOpen && b.role === "renter" && test.enabled ? action("Close Stripe test checkout", "expire-checkout") : ""}
       ${accepted && b.stage === "reserved" && demoPaid && b.start > today() ? `<p>Pickup condition checks open on ${escape(b.start)}.</p>` : ""}</section>
       ${inspection("pickup", pickup)}${inspection("return", returning)}
       ${issueSection(accepted && b.stage !== "completed")}
@@ -456,6 +514,18 @@ export async function rentalRecord(
             b = await api(endpoint);
             await refresh().catch((error) => toast(error.message));
             if (dialog.open && root.contains(button)) render();
+          } else if (rentalAction === "checkout") {
+            const checkout = await send(`/api/bookings/${id}/checkout`, {});
+            location.assign(checkout.url);
+          } else if (rentalAction === "expire-checkout") {
+            await send(`/api/bookings/${id}/checkout/expire`, {});
+            toast("Expiry requested. Refresh the record once Stripe confirms.");
+            button.disabled = false;
+          } else if (rentalAction === "delivery") {
+            await update(
+              { action: "delivery", state: button.dataset.status },
+              "Delivery progress updated.",
+            );
           } else if (rentalAction === "review") {
             await send(
               `/api/bookings/${id}`,

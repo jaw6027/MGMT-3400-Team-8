@@ -1,3 +1,4 @@
+import { accountTools, providerTools, triageTools } from "./operations-ui.js";
 import { rentalPricing } from "./pricing.js";
 import { issueKinds, issueStatuses, recordedTime } from "./coordination-ui.js";
 
@@ -69,19 +70,24 @@ export function receipt(b, money, breakdown) {
 export function financialPage(data, { escape, money, taskHref }) {
   const { owner } = data;
   const status = (row) =>
-    row.status === "cancelled"
-      ? row.payment === "demo_void"
-        ? "Cancelled · refunded in demo"
-        : "Cancelled · no charge"
-      : row.status !== "approved"
-        ? row.status
-        : row.stage === "completed"
-          ? "Completed"
-          : row.payment === "demo_paid"
-            ? "Demo payment recorded"
-            : "Awaiting demo payment";
+    row.providerPayment?.refund
+      ? "Stripe test refund · " + row.providerPayment.refund
+      : row.providerPayment?.state &&
+          (row.providerPayment.state !== "expired" || row.payment === "unpaid")
+        ? "Stripe test checkout · " + row.providerPayment.state
+        : row.status === "cancelled"
+          ? row.payment === "demo_void"
+            ? "Cancelled · refunded in demo"
+            : "Cancelled · no charge"
+          : row.status !== "approved"
+            ? row.status
+            : row.stage === "completed"
+              ? "Completed"
+              : row.payment === "demo_paid"
+                ? "Demo payment recorded"
+                : "Awaiting demo payment";
   return `<section class="dashboard">
-    <h1>Transactions and earnings</h1><p class="fine">All financial activity is simulated. Figures are in USD.</p>
+    <h1>Transactions and earnings</h1><p><a class="button outline" href="#analyzer">Compare profitability scenarios</a></p><p class="fine">All financial activity is simulated. Figures are in USD.</p>
     ${
       data.forecast.length || data.history.some((item) => item.role === "owner")
         ? `
@@ -225,8 +231,12 @@ export function profilePage(profile, own, viewerId, escape) {
 
 export function staffPage(data, { escape, money }) {
   const b = data.business;
+  const can = (permission) => data.permissions.includes(permission);
   return `<section class="dashboard"><h1>Marketplace administration</h1><p class="fine">Restricted staff view. All transaction amounts are simulated.</p>
-    <section class="rental-overview"><h2>Marketplace performance</h2>
+    ${can("intelligence") ? '<p><a class="button outline" href="#intelligence">Rental Intelligence Dashboard</a></p>' : ""}
+    ${
+      b
+        ? `<section class="rental-overview"><h2>Marketplace performance</h2>
       <p class="fine">Delivery pass-through includes fee amounts allocated to owners. Contribution uses the direct costs recorded on each demo quote.</p>
       ${metrics([
         ["Completed rental transaction value", money(b.transactionValue)],
@@ -242,21 +252,38 @@ export function staffPage(data, { escape, money }) {
         ["Net simulated collections on open rentals", money(b.inProgress)],
       ])}
       ${b.unitemized ? `<p class="fine">${b.unitemized} completed rentals lack itemized financial data.</p>` : ""}
-    </section>
-    <h2>Open rental cases</h2>
+    </section>${providerTools(data.provider, money)}`
+        : ""
+    }
+    ${
+      can("cases")
+        ? `<h2>Open rental cases</h2>
+    <button type="button" class="dark" id="claim-case">Claim next unassigned case</button>
+    <details><summary>Team workload</summary><ul>${data.workload
+      .map(
+        (row) =>
+          `<li>${escape(row.name)} · ${row.open} open · ${row.overdue} overdue · ${row.resolved} resolved assignments</li>`,
+      )
+      .join("")}</ul></details>
     ${
       data.cases.length
         ? `<ul class="updates-list">${data.cases
             .map(
               (item) => `<li>
       <a href="#staff-case/${item.id}"><strong>${issueKinds[item.kind]} · ${issueStatuses[item.status]}</strong>
-      <span>${escape(item.title)} · Rental #${item.booking_id} · ${recordedTime(item.created_at)}</span></a>
+      <span>${escape(item.title)} · Rental #${item.booking_id} · ${recordedTime(item.created_at)} · ${item.priority} · ${escape(item.assignee ?? "Unassigned")}</span></a>
+      ${item.overdue ? '<span class="notice-badge">Overdue</span>' : ""}
       ${item.escalation === "escalated" ? '<span class="notice-badge">Escalated</span>' : ""}</li>`,
             )
             .join("")}</ul>`
         : '<p class="empty">No open cases.</p>'
     }
-    <h2>Review reports</h2>
+    `
+        : ""
+    }
+    ${
+      can("moderation")
+        ? `<h2>Review reports</h2>
     ${
       data.reviewReports.length
         ? data.reviewReports
@@ -274,7 +301,10 @@ export function staffPage(data, { escape, money }) {
             .join("")
         : '<p class="empty">No pending review reports.</p>'
     }
-    </section>`;
+    `
+        : ""
+    }
+    ${can("accounts") ? accountTools(data.accounts, escape) : ""}</section>`;
 }
 
 export function staffCasePage(item, escape) {
@@ -287,6 +317,7 @@ export function staffCasePage(item, escape) {
     <p>${escape(item.title)} · Rental #${item.booking_id} · ${escape(item.start)} to ${escape(item.end)}</p>
     <p><strong>${issueStatuses[item.status]}</strong> · Reported by ${item.reporter} · ${recordedTime(item.created_at)}</p>
     <p class="record-notes">${escape(item.notes)}</p>${image(item.evidence, "Submitted case evidence")}
+    ${triageTools(item, escape)}
     <h2>Participant history</h2>
     ${item.resolution ? `<p><strong>Participant resolution</strong> · ${escape(item.resolution)}</p>` : ""}
     <ol>${item.history
@@ -322,7 +353,7 @@ export function staffCasePage(item, escape) {
               .map(
                 (
                   event,
-                ) => `<li>${staffActions[event.action]} · ${recordedTime(event.created_at)}
+                ) => `<li>${staffActions[event.action] ?? "Assignment update"} · ${escape(event.actor)} · ${recordedTime(event.created_at)}
         <p class="record-notes">${escape(event.notes)}</p></li>`,
               )
               .join("")}</ol>`
