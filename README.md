@@ -6,7 +6,7 @@ The business model takes a configurable commission from the equipment rental pri
 
 ## Start the presentation
 
-Install [Node.js 24 or newer](https://nodejs.org/) and Chrome. In the repository directory:
+Install [Node.js 24 or newer](https://nodejs.org/) and Chrome. From the repository root, run the following commands.
 
 ```sh
 npm ci
