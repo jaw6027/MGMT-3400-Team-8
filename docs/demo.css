@@ -1,0 +1,33 @@
+#catalog-form .search {
+  margin-top: 24px;
+}
+
+#equipment {
+  scroll-margin-top: 24px;
+}
+
+a.item-card {
+  color: inherit;
+  display: block;
+  text-decoration: none;
+}
+
+.demo-rental-list {
+  display: grid;
+  gap: 12px;
+  list-style: none;
+  margin: 16px 0;
+  padding: 0;
+}
+
+.demo-rental-list li {
+  padding: 14px;
+}
+
+.demo-rental-list p {
+  margin: 6px 0;
+}
+
+.demo-storage-error {
+  min-height: 1.5em;
+}

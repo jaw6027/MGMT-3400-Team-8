@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NeighborRent · Team 8 demo</title>
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./demo.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header>
+    <a class="brand" href="./" aria-label="NeighborRent home"><span class="brand-icon">n→</span>NeighborRent<span class="brand-dot">.</span></a>
+    <nav aria-label="Main navigation">
+      <a href="#equipment">Explore</a>
+      <button class="outline" id="calculator-button" type="button">Fee calculator</button>
+      <button class="dark" id="rentals-button" type="button">My demo rentals</button>
+    </nav>
+  </header>
+  <div class="demo-bar"><strong>Academic demonstration</strong> <span>·</span> Sample equipment and simulated rental requests. No live payments.</div>
+  <main id="main" tabindex="-1">
+    <section class="hero">
+      <div>
+        <div class="eyebrow"><span class="tiny-dot"></span> EQUIPMENT RENTAL MARKETPLACE</div>
+        <h1>Rent equipment<br><em>from neighbors.</em></h1>
+        <p>Explore sample gear, compare daily rates, and try a rental request for your next project.</p>
+        <div class="hero-actions"><a class="dark button" href="#equipment">Browse equipment <span aria-hidden="true">→</span></a></div>
+      </div>
+      <div class="hero-art">
+        <span class="orbit orbit-one"></span><span class="orbit orbit-two"></span>
+        <div class="floating-note note-top">A weekend project?<br><strong>We’ve got the gear.</strong></div>
+        <img class="hero-equipment" src="./images/2.svg" alt="Illustration of a cordless drill">
+        <div class="floating-note note-bottom"><span class="green-circle">→</span><div>Good gear. Better neighbors.<br><strong>Your next idea starts here.</strong></div></div>
+        <span class="hero-stamp">BORROW LOCAL<br>DO SOMETHING GREAT</span>
+      </div>
+    </section>
+    <section class="catalog" id="equipment" aria-labelledby="catalog-title">
+      <div class="section-heading">
+        <h2 id="catalog-title">What’s on your to-do list?</h2>
+        <p>Find equipment for a day, a weekend, or your next big idea.</p>
+      </div>
+      <form id="catalog-form">
+        <div class="project-finder">
+          <div><h3>Find equipment for a project</h3><p id="project-tip" aria-live="polite">Choose a project to narrow the catalog.</p></div>
+          <div><label for="project-select">Project</label><select name="project" id="project-select"><option value="">All projects</option></select></div>
+        </div>
+        <div class="search">
+          <label class="search-query">Search equipment<input name="q" placeholder="Pressure washer, drill, party tables…"></label>
+          <label>Neighborhood<input name="area" placeholder="Any area"></label>
+          <button class="dark" type="submit">Search →</button>
+        </div>
+        <div class="categories" id="categories" aria-label="Equipment categories"></div>
+        <div class="filters">
+          <label>Sort by<select name="sort"><option value="newest">Newest first</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option></select></label>
+          <label>Max $ / day<input type="number" name="max" min="0" step="0.01" placeholder="Any price"></label>
+          <label>Pickup date<input name="start" type="date"></label>
+          <label>Return date<input name="end" type="date"></label>
+          <button class="outline" type="submit">Apply filters</button>
+          <button class="text" type="reset">Reset</button>
+        </div>
+      </form>
+      <div class="results-heading"><h3>Explore equipment</h3><span id="result-count" role="status"></span></div>
+      <p id="search-error" class="form-error" role="alert"></p>
+      <div class="grid" id="results">Loading equipment…</div>
+    </section>
+  </main>
+  <footer><a class="brand" href="./">NeighborRent.</a><small>MGMT 3400 · Team 8</small></footer>
+  <dialog id="modal" aria-labelledby="modal-title">
+    <div class="modal-top"><span id="modal-eyebrow" class="eyebrow"></span><button class="close" type="button" aria-label="Close dialog">×</button></div>
+    <div id="modal-content"></div>
+  </dialog>
+</body>
+</html>

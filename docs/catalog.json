@@ -1,0 +1,66 @@
+[
+  {
+    "id": 8,
+    "title": "Portable party speaker",
+    "category": "Parties & events",
+    "area": "Campus area",
+    "price": 2500,
+    "description": "Bluetooth speaker with a microphone for small gatherings. Ask the owner about battery life and setup."
+  },
+  {
+    "id": 7,
+    "title": "Electric lawn mower",
+    "category": "Lawn & garden",
+    "area": "West side",
+    "price": 3000,
+    "description": "Battery-powered mower with charger and collection bag. Great for a small yard."
+  },
+  {
+    "id": 6,
+    "title": "Four-person camping tent",
+    "category": "Outdoor adventure",
+    "area": "West side",
+    "price": 2200,
+    "description": "Room for a weekend away. Includes rainfly, stakes, and carry bag. Please return dry and clean."
+  },
+  {
+    "id": 5,
+    "title": "Heavy-duty moving dolly",
+    "category": "Moving",
+    "area": "Campus area",
+    "price": 1500,
+    "description": "Make moving day a little easier. Hand truck with straps for boxes and furniture. Check load limits with the owner."
+  },
+  {
+    "id": 4,
+    "title": "Folding tables · set of two",
+    "category": "Parties & events",
+    "area": "Downtown",
+    "price": 2000,
+    "description": "Two six-foot folding tables for a backyard gathering or campus event. A larger vehicle is recommended for pickup."
+  },
+  {
+    "id": 3,
+    "title": "Cordless drill kit",
+    "category": "Tools & DIY",
+    "area": "Campus area",
+    "price": 1200,
+    "description": "Drill, two batteries, charger, and a set of common bits in a carry case. Ideal for your next small project."
+  },
+  {
+    "id": 2,
+    "title": "Carpet & upholstery cleaner",
+    "category": "Cleaning",
+    "area": "Downtown",
+    "price": 2800,
+    "description": "A weekend refresh for rugs, couches, and car seats. Cleaning solution is not included."
+  },
+  {
+    "id": 1,
+    "title": "Electric pressure washer",
+    "category": "Cleaning",
+    "area": "Campus area",
+    "price": 3500,
+    "description": "Give your patio a fresh start. Includes hose, spray wand, and three nozzles. Pickup and return clean; owner will explain setup."
+  }
+]
