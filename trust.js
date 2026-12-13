@@ -88,6 +88,26 @@ export function createTrust(db, { fail, text, passwordHash, matches, admin }) {
   const verified = `b.status='approved' AND b.stage='completed'
     AND NOT EXISTS(SELECT 1 FROM damage_issues i WHERE i.booking_id=b.id AND i.status<>'resolved')`;
 
+  db.exec(`CREATE VIEW IF NOT EXISTS equipment_rental_reviews AS
+    SELECT r.id,b.listing_id,r.stars,r.body,r.created_at,u.name AS author,b.payment
+    FROM reviews r
+    JOIN bookings b ON b.id=r.booking_id AND b.renter_id=r.author_id
+    JOIN users u ON u.id=r.author_id
+    WHERE r.subject_role='owner' AND r.hidden=0 AND ${verified}`);
+
+  function equipmentReviews(listingId) {
+    return db.prepare(`SELECT id,stars,body,author,substr(created_at,1,10) AS posted,payment
+      FROM equipment_rental_reviews WHERE listing_id=? ORDER BY id DESC LIMIT 30`).all(listingId);
+  }
+
+  function reviewableRental(listingId, actorId) {
+    if (!actorId) return null;
+    return db.prepare(`SELECT b.id FROM bookings b
+      WHERE b.listing_id=? AND b.renter_id=? AND ${verified}
+        AND NOT EXISTS(SELECT 1 FROM reviews r WHERE r.booking_id=b.id AND r.author_id=b.renter_id)
+      ORDER BY b.id DESC LIMIT 1`).get(listingId, actorId)?.id ?? null;
+  }
+
   function profile(id) {
     const person = db
       .prepare(
@@ -295,6 +315,8 @@ export function createTrust(db, { fail, text, passwordHash, matches, admin }) {
     saveBio,
     written,
     writeReview,
+    equipmentReviews,
+    reviewableRental,
     reportReview,
     staffQueue,
     staffCase,

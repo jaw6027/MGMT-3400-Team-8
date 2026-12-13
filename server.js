@@ -8,7 +8,8 @@ import {
   timingSafeEqual,
   createHash,
 } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
+import demoCatalog from "./docs/catalog.json" with { type: "json" };
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { bookingQuote, deliveryFields } from "./commerce.js";
@@ -22,6 +23,7 @@ export const categories = [
   "Moving",
   "Parties & events",
   "Outdoor adventure",
+  ...new Set(demoCatalog.map((item) => item.category)),
 ];
 const demoEmails = ["owner@example.com", "renter@example.com"];
 const isDemoEmail = (email) => demoEmails.includes(email);
@@ -240,67 +242,14 @@ export function createApp(
       passwordHash("DemoRental3400!"),
     );
     const add = db.prepare(
-      "INSERT INTO listings(owner_id,title,category,area,price,description,demo) VALUES(1,?,?,?,?,?,1)",
+      "INSERT INTO listings(owner_id,title,category,area,price,description,photo,demo) VALUES(1,?,?,?,?,?,?,1)",
     );
-    for (const row of [
-      [
-        "Electric pressure washer",
-        "Cleaning",
-        "Campus area",
-        3500,
-        "Give your patio a fresh start. Includes hose, spray wand, and three nozzles. Pickup and return clean; owner will explain setup.",
-      ],
-      [
-        "Carpet & upholstery cleaner",
-        "Cleaning",
-        "Downtown",
-        2800,
-        "A weekend refresh for rugs, couches, and car seats. Cleaning solution is not included.",
-      ],
-      [
-        "Cordless drill kit",
-        "Tools & DIY",
-        "Campus area",
-        1200,
-        "Drill, two batteries, charger, and a set of common bits in a carry case. Ideal for your next small project.",
-      ],
-      [
-        "Folding tables · set of two",
-        "Parties & events",
-        "Downtown",
-        2000,
-        "Two six-foot folding tables for a backyard gathering or campus event. A larger vehicle is recommended for pickup.",
-      ],
-      [
-        "Heavy-duty moving dolly",
-        "Moving",
-        "Campus area",
-        1500,
-        "Make moving day a little easier. Hand truck with straps for boxes and furniture. Check load limits with the owner.",
-      ],
-      [
-        "Four-person camping tent",
-        "Outdoor adventure",
-        "West side",
-        2200,
-        "Room for a weekend away. Includes rainfly, stakes, and carry bag. Please return dry and clean.",
-      ],
-      [
-        "Electric lawn mower",
-        "Lawn & garden",
-        "West side",
-        3000,
-        "Battery-powered mower with charger and collection bag. Great for a small yard.",
-      ],
-      [
-        "Portable party speaker",
-        "Parties & events",
-        "Campus area",
-        2500,
-        "Bluetooth speaker with a microphone for small gatherings. Ask the owner about battery life and setup.",
-      ],
-    ])
-      add.run(...row);
+    for (const item of demoCatalog) {
+      const photo = item.image.endsWith(".webp")
+        ? "data:image/webp;base64," + readFileSync(new URL("./docs/images/" + item.image, import.meta.url)).toString("base64")
+        : "";
+      add.run(item.title, item.category, item.area, item.price, item.description, photo);
+    }
   }
   const demoAvailable = seedDemo && countDemoAccounts() === demoEmails.length;
   const trust = createTrust(db, { fail, text, passwordHash, matches, admin });
@@ -471,8 +420,16 @@ export function createApp(
   const overdue = db.prepare(
     "SELECT 1 FROM bookings WHERE listing_id=? AND stage='active' AND end<date('now')",
   );
-  const listingSelect =
-    "SELECT l.*,u.name AS owner FROM listings l JOIN users u ON u.id=l.owner_id";
+  const listingSelect = `SELECT l.*,u.name AS owner,
+    COALESCE(r.review_count,0) AS review_count,r.review_average
+    FROM listings l JOIN users u ON u.id=l.owner_id
+    LEFT JOIN (
+      SELECT listing_id,COUNT(*) AS review_count,AVG(stars) AS review_average
+      FROM equipment_rental_reviews GROUP BY listing_id
+    ) r ON r.listing_id=l.id`;
+  const sampleReview = (item) => item.demo
+    ? demoCatalog.find((sample) => sample.id === item.id && sample.title === item.title)?.sampleReview
+    : undefined;
   app.get("/api/listings", (req, res) => {
     const {
       q = "",
@@ -514,12 +471,14 @@ export function createApp(
     }
     const orders = {
       newest: "l.id DESC",
+      oldest: "l.id ASC",
       price_asc: "l.price ASC,l.id DESC",
       price_desc: "l.price DESC,l.id DESC",
     };
     if (!Object.hasOwn(orders, sort)) fail("Choose a valid sort order.");
     intelligence.search(req.user?.id, category);
-    res.json(db.prepare(sql + " ORDER BY " + orders[sort]).all(...args));
+    const listings = db.prepare(sql + " ORDER BY " + orders[sort]).all(...args);
+    res.json(listings.map((item) => ({ ...item, sampleReview: sampleReview(item) })));
   });
   app.get("/api/listings/:id", (req, res) => {
     const item = db
@@ -536,6 +495,9 @@ export function createApp(
     res.json({
       ...item,
       reserved,
+      equipmentReviews: trust.equipmentReviews(item.id),
+      reviewableRental: trust.reviewableRental(item.id, req.user?.id),
+      sampleReview: sampleReview(item),
       overdue: Boolean(overdue.get(item.id)),
       saved: intelligence.isSaved(req.user?.id, item.id),
     });

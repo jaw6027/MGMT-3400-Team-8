@@ -282,3 +282,19 @@ test("SQLite migrations preserve prior bookings and listing updates survive rest
   );
   second.db.close();
 });
+
+test("fresh demo inventory exposes twenty items in four groups and supports all sort orders", async (t) => {
+  const { anon } = await fixture(t);
+  const catalog = async (query) => (await anon("/api/listings?" + query)).data;
+  const newest = await catalog("sort=newest");
+  assert.equal(newest.length, 20);
+  assert.equal(new Set(newest.map((item) => item.category)).size, 4);
+  assert.ok(newest.every((item) => item.demo && item.sampleReview && item.review_count === 0));
+  assert.deepEqual((await catalog("sort=oldest")).map((item) => item.id), newest.map((item) => item.id).reverse());
+  const low = await catalog("sort=price_asc");
+  const high = await catalog("sort=price_desc");
+  assert.deepEqual(low.map((item) => item.price), high.map((item) => item.price).reverse());
+  const filtered = await catalog("category=Tables%20and%20Seating&q=folding&sort=price_asc");
+  assert.ok(filtered.length > 1 && filtered.every((item) => item.category === "Tables and Seating"));
+  assert.deepEqual(filtered.map((item) => item.price), filtered.map((item) => item.price).sort((a, b) => a - b));
+});

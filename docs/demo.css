@@ -141,3 +141,35 @@ a.item-card {
     gap: 0;
   }
 }
+
+.equipment-rating {
+  color: var(--ink);
+  font-size: .9rem;
+  line-height: 1.5;
+}
+
+.equipment-rating span {
+  color: #825016;
+  letter-spacing: .06em;
+}
+
+.equipment-reviews {
+  border-top: 1px solid var(--line);
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+}
+
+.equipment-reviews li {
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  padding: .5rem 0;
+}
+
+.demo-success {
+  background: #eaf4dd;
+  border: 1px solid #a4bd8e;
+  border-radius: 8px;
+  color: var(--ink);
+  font-weight: 700;
+  padding: .75rem;
+}

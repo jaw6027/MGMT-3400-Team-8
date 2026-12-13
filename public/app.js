@@ -44,38 +44,38 @@ let user = null,
 const projects = [
   [
     "Refresh a patio or deck",
-    "Cleaning",
+    "",
     "pressure washer",
     "Check hose length, nozzles and an outdoor water connection.",
   ],
   [
     "Hang shelves or build furniture",
-    "Tools & DIY",
+    "",
     "drill",
     "Check which bits and batteries the owner includes.",
   ],
   [
     "Move furniture or boxes",
-    "Moving",
+    "",
     "dolly",
     "Check load limits, stairs and whether straps are included.",
   ],
   [
     "Host a gathering",
-    "Parties & events",
     "",
+    "table",
     "Check table dimensions and how the equipment will fit in your vehicle.",
   ],
   [
     "Tidy a yard",
-    "Lawn & garden",
     "",
+    "mower",
     "Ask about charging, fuel or collection bags before pickup.",
   ],
   [
     "Camp for the weekend",
-    "Outdoor adventure",
     "",
+    "tent",
     "Confirm sleeping capacity and included rainfly, poles and stakes.",
   ],
 ];
@@ -86,6 +86,10 @@ const icons = {
   Moving: "▧",
   "Parties & events": "♬",
   "Outdoor adventure": "△",
+  "Tools and Equipment": "⚒",
+  "Tables and Seating": "▧",
+  "Event Decorations": "✧",
+  "Lighting and Party Equipment": "♬",
 };
 const money = (cents) =>
   new Intl.NumberFormat("en-US", {
@@ -218,20 +222,53 @@ function auth(register = false, notice = "") {
         f.requestSubmit();
       };
 }
-const artwork = (item) =>
-  item.photo || `/images/${Math.max(0, categories.indexOf(item.category))}.svg`;
+const sampleArtwork = [0, 0, 2, 4, 3, 5, 1, 4];
+const categoryArtwork = {
+  "Tools and Equipment": 2,
+  "Tables and Seating": 4,
+  "Event Decorations": 4,
+  "Lighting and Party Equipment": 4,
+};
+const artwork = (item) => {
+  const illustration = (item.demo ? sampleArtwork[item.id - 1] : undefined)
+    ?? categoryArtwork[item.category] ?? Math.max(0, categories.indexOf(item.category));
+  return item.photo || `/images/${illustration}.svg`;
+};
 const availability = (item) =>
   item.overdue
     ? "Awaiting an overdue return"
     : item.paused
       ? "Paused · not accepting requests"
       : `${item.available_from ? "From " + item.available_from : "Flexible start"}${item.available_until ? " · through " + item.available_until : " · no end date set"}`;
+function equipmentRating(item, showSample = false) {
+  if (!item.review_count && showSample && item.sampleReview) {
+    const stars = item.sampleReview.stars;
+    return `<p class="equipment-rating"><span aria-hidden="true">${"★".repeat(stars)}${"☆".repeat(5 - stars)}</span> <strong>${stars} / 5</strong> · 1 illustrative sample</p>`;
+  }
+  if (!item.review_count) return '<p class="fine">No rental reviews yet</p>';
+  const stars = Math.round(item.review_average);
+  return `<p class="equipment-rating"><span aria-hidden="true">${"★".repeat(stars)}${"☆".repeat(5 - stars)}</span> <strong>${item.review_average.toFixed(1)} / 5</strong> · ${item.review_count} ${item.review_count === 1 ? "review" : "reviews"}</p>`;
+}
+
+function equipmentReviewPanel(item) {
+  return `<section class="availability-box equipment-reviews"><h3>Equipment reviews</h3>
+    ${equipmentRating(item)}
+    ${item.equipmentReviews.length ? `<p class="fine">Newest first · up to 30 reviews</p><ul>${item.equipmentReviews.map((review) =>
+      `<li><strong>${review.stars} / 5 · ${escape(review.author)}</strong> · ${escape(review.posted)}
+        <span class="fine">· ${review.payment === "demo_paid" ? "Completed demo rental" : "Completed test rental"}</span>
+        <p class="record-notes">${escape(review.body)}</p></li>`
+    ).join("")}</ul>` : ""}
+    ${item.sampleReview ? `<p><strong>Illustrative sample · ${item.sampleReview.stars} / 5</strong> · Excluded from the rental rating</p><p>${escape(item.sampleReview.body)}</p>` : ""}
+    ${item.reviewableRental ? `<a href="#rental/${item.reviewableRental}/overview">Review your completed rental</a>` : '<p class="fine">Renters can review equipment after completing a rental.</p>'}
+  </section>`;
+}
+
 function card(item) {
-  return `<button class="item-card" data-item="${item.id}"><div class="item-art art-${categories.indexOf(item.category)}"><img class="equipment-photo" src="${escape(artwork(item))}" alt="${escape(item.title)}" loading="lazy"><span class="art-label">${escape(item.category)}</span>${item.demo || !item.photo ? `<span class="sample">${item.demo ? "SAMPLE LISTING" : "CATEGORY"}${!item.photo ? " · ILLUSTRATION" : ""}</span>` : ""}${item.paused ? '<span class="sample">PAUSED</span>' : ""}</div><div class="item-info"><div class="location">⌖ ${escape(item.area)}</div><h3>${escape(item.title)}</h3><div class="card-bottom"><span><strong>${money(item.price)}</strong><small> / day</small></span><span class="round-arrow">→</span></div></div></button>`;
+  return `<button class="item-card" data-item="${item.id}"><div class="item-art art-${categories.indexOf(item.category)}"><img class="equipment-photo" src="${escape(artwork(item))}" alt="${escape(item.title)}" loading="lazy"><span class="art-label">${escape(item.category)}</span>${item.demo || !item.photo ? `<span class="sample">${item.demo ? "SAMPLE LISTING" : "CATEGORY"}${!item.photo ? " · ILLUSTRATION" : ""}</span>` : ""}${item.paused ? '<span class="sample">PAUSED</span>' : ""}</div><div class="item-info"><div class="location">⌖ ${escape(item.area)}</div><h3>${escape(item.title)}</h3>${equipmentRating(item, true)}<div class="card-bottom"><span><strong>${money(item.price)}</strong><small> / day</small></span><span class="round-arrow">→</span></div></div></button>`;
 }
 async function browse() {
   $("#main").innerHTML =
-    `<section class="hero"><div><div class="eyebrow"><span class="tiny-dot"></span> EQUIPMENT RENTAL MARKETPLACE</div><h1>Rent equipment<br><em>from neighbors.</em></h1><p>Find the tools you need, request your dates, and arrange pickup or delivery. Own gear you rarely use? List it and set your daily price.</p><div class="hero-actions"><a class="dark button" href="#equipment">Browse equipment <span>→</span></a><button type="button" class="outline" id="hero-list">List equipment</button></div></div><div class="hero-art"><span class="orbit orbit-one"></span><span class="orbit orbit-two"></span><div class="floating-note note-top">A weekend project?<br><strong>We’ve got the gear.</strong></div><img class="hero-equipment" src="/images/2.svg" alt="Illustration of a cordless drill"><div class="floating-note note-bottom"><span class="green-circle">→</span><div>Good gear. Better neighbors.<br><strong>Your next idea starts here.</strong></div></div><span class="hero-stamp">BORROW LOCAL<br>DO SOMETHING GREAT</span></div></section><section class="catalog" id="equipment"><div class="section-heading"><div class="eyebrow">LESS CLUTTER. MORE POSSIBILITY.</div><h2>What’s on your to-do list?</h2><p>Find the right equipment for a day, a weekend, or your next big idea.</p></div><section class="project-finder"><div><h3>Find equipment for a project</h3><p id="project-tip" aria-live="polite">Choose a project to narrow the catalog.</p></div><div><label for="project-select">Project</label><select id="project-select"><option value="">All projects</option>${projects.map(([name], index) => `<option value="${index}">${name}</option>`).join("")}</select></div></section><form id="search-form" class="search"><label class="search-query">Search equipment<input name="q" placeholder="Pressure washer, drill, party tables…"></label><label>Neighborhood / ZIP<input name="area" placeholder="Any area"></label><button class="dark" type="submit">Search →</button></form><div class="categories"><button class="chip active" data-category="">All equipment</button>${categories.map((c) => `<button class="chip" data-category="${escape(c)}">${icons[c]} ${escape(c)}</button>`).join("")}</div><form id="filters" class="filters"><label>Sort by<select name="sort"><option value="newest">Newest first</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option></select></label><label>Max $ / day<input type="number" name="max" min="0" placeholder="Any price"></label><label>Pickup date<input name="start" type="date" min="${today()}"></label><label>Return date<input name="end" type="date" min="${today()}"></label><button class="outline" type="submit">Apply filters</button><button class="text" type="reset">Reset</button></form><div class="results-heading"><h3>Explore equipment</h3><span id="result-count"></span></div><p id="search-error" class="form-error" role="alert"></p><div class="grid" id="results" aria-live="polite">Loading equipment…</div></section><section class="share-banner"><span class="share-icon">→</span><div><div class="eyebrow">THAT TOOL SITTING IN YOUR GARAGE?</div><h2>Let it get back to work.</h2><p>List your equipment and connect with people who need it.</p></div><button class="dark" id="share-button">List your first item →</button></section>`;
+    `<section class="hero"><div><div class="eyebrow"><span class="tiny-dot"></span> EQUIPMENT RENTAL MARKETPLACE</div><h1>Rent equipment<br><em>from neighbors.</em></h1><p>Find the tools you need, request your dates, and arrange pickup or delivery. Own gear you rarely use? List it and set your daily price.</p><div class="hero-actions"><a class="dark button" href="#equipment">Browse equipment <span>→</span></a><button type="button" class="outline" id="hero-list">List equipment</button></div></div><div class="hero-art"><span class="orbit orbit-one"></span><span class="orbit orbit-two"></span><div class="floating-note note-top">A weekend project?<br><strong>We’ve got the gear.</strong></div><img class="hero-equipment" src="/images/2.svg" alt="Illustration of a cordless drill"><div class="floating-note note-bottom"><span class="green-circle">→</span><div>Good gear. Better neighbors.<br><strong>Your next idea starts here.</strong></div></div><span class="hero-stamp">BORROW LOCAL<br>DO SOMETHING GREAT</span></div></section><section class="catalog" id="equipment"><div class="section-heading"><div class="eyebrow">LESS CLUTTER. MORE POSSIBILITY.</div><h2>What’s on your to-do list?</h2><p>Find the right equipment for a day, a weekend, or your next big idea.</p></div><section class="project-finder"><div><h3>Find equipment for a project</h3><p id="project-tip" aria-live="polite">Choose a project to narrow the catalog.</p></div><div><label for="project-select">Project</label><select id="project-select"><option value="">All projects</option>${projects.map(([name], index) => `<option value="${index}">${name}</option>`).join("")}</select></div></section><form id="search-form" class="search"><label class="search-query">Search equipment<input name="q" placeholder="Pressure washer, drill, party tables…"></label><label>Neighborhood / ZIP<input name="area" placeholder="Any area"></label><button class="dark" type="submit">Search →</button></form><div class="categories"><button class="chip active" data-category="">All equipment</button>${categories.map((c) => `<button class="chip" data-category="${escape(c)}">${icons[c]} ${escape(c)}</button>`).join("")}</div><form id="filters" class="filters"><label>Sort by<select name="sort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option></select></label><label>Max $ / day<input type="number" name="max" min="0" placeholder="Any price"></label><label>Pickup date<input name="start" type="date" min="${today()}"></label><label>Return date<input name="end" type="date" min="${today()}"></label><button class="outline" type="submit">Apply filters</button><button class="text" type="reset">Reset</button></form><div class="results-heading"><h3>Explore equipment</h3><span id="result-count"></span></div><p id="search-error" class="form-error" role="alert"></p><div class="grid" id="results" aria-live="polite">Loading equipment…</div></section><section class="share-banner"><span class="share-icon">→</span><div><div class="eyebrow">THAT TOOL SITTING IN YOUR GARAGE?</div><h2>Let it get back to work.</h2><p>List your equipment and connect with people who need it.</p></div><button class="dark" id="share-button">List your first item →</button></section>`;
   let category = "",
     searchVersion = 0;
   const searchForm = $("#search-form");
@@ -298,6 +335,7 @@ async function browse() {
     e.preventDefault();
     search();
   };
+  $("#filters").elements.sort.onchange = search;
   $("#filters").onreset = () => {
     setTimeout(() => {
       if (searchForm.isConnected) search();
@@ -380,6 +418,7 @@ async function detail(id, draft = {}) {
   open(
     item.category,
     `<div class="detail-art"><img class="equipment-photo" src="${escape(artwork(item))}" alt="${escape(item.title)}">${item.demo ? `<small>Sample listing · ${item.photo ? "demonstration image" : "illustration"}</small>` : ""}</div><h2>${escape(item.title)}</h2><p>⌖ ${escape(item.area)} · Listed by <a class="contact-link" href="#profile/${item.owner_id}">${escape(item.owner)}</a></p><p class="description">${escape(item.description)}</p>${item.care_notes ? `<section class="availability-box"><h3>Equipment care and safety</h3><p class="record-notes">${escape(item.care_notes)}</p></section>` : ""}<div class="detail-price"><strong>${money(item.price)}</strong> / day <small>Pickup arranged with owner</small></div><section class="availability-box"><h3>Availability</h3><p>${escape(availability(item))}</p>${item.reserved.length ? `<p>Reserved dates (inclusive):</p><ul>${item.reserved.map((r) => `<li>${escape(r.start)} → ${escape(r.end)}</li>`).join("")}</ul>` : "<p>No upcoming approved reservations.</p>"}<small>Requests require owner approval. Dates are checked again when you submit.</small></section><div class="rental-guide"><strong>A clear handoff, every time</strong><p>Confirm pickup and included accessories with the owner after approval. Photograph the condition together and agree on a return time. After approval, record a demo payment and complete the shared pickup and return checklists. The demo offers no coverage.</p></div><button class="text" id="copy-listing">Copy listing link</button> ${owner ? "" : `<button class="outline" id="save-listing">${item.saved ? "Remove from shortlist" : "Save to shortlist"}</button>`}<details id="comparables"><summary>Compare local daily prices</summary><div id="comparison-results" aria-live="polite"></div></details><div id="share-address" hidden><label>Public listing link<input type="url" id="listing-url" readonly></label></div>
+  ${equipmentReviewPanel(item)}
   ${item.delivery_enabled ? `<p class="fine">Owner delivery · ${money(item.delivery_fee)} per reservation · ${escape(item.delivery_areas)}</p>` : ""}
   ${owner ? `<div class="owner-tools"><button class="dark" id="edit-listing">Edit listing</button><button class="outline" id="remove-listing">Remove listing</button><a class="button outline" href="#dashboard" id="manage-requests">Manage requests</a></div><p class="fine">Pausing stops new requests. Approved reservations remain in place.</p>` : item.paused || item.overdue || (item.available_until && item.available_until < today()) ? '<div class="empty">This equipment is not accepting requests right now.</div>' : `<form id="booking-form"><div class="field-row"><label>Pickup date<input name="start" type="date" min="${min}" ${item.available_until ? `max="${item.available_until}"` : ""} value="${escape(draft.start || "")}" required></label><label>Return date<input name="end" type="date" min="${min}" ${item.available_until ? `max="${item.available_until}"` : ""} value="${escape(draft.end || "")}" required></label></div><label>Message to owner<textarea name="message" maxlength="1000" placeholder="What are you working on? When can you pick up?" required>${escape(draft.message || "")}</textarea></label>${bookingOptions(item, draft)}<p id="estimate" aria-live="polite">Choose dates to see your estimated total.</p><div id="quote-breakdown"></div><p class="form-error" role="alert"></p><button class="dark full" type="submit">${user ? "Request to rent" : "Sign in to request"} →</button><small class="fine">Up to 30 days. Both pickup and return days are charged. The owner must approve before demo payment is available. Your requested total is saved even if the daily price later changes.</small></form>`}`,
   );

@@ -303,7 +303,7 @@ export async function rentalRecord(
           : `<form id="rental-review-form"><label for="rental-rating">Rating</label><select name="stars" id="rental-rating" required>
           <option value="">Choose stars</option>${[5, 4, 3, 2, 1].map((stars) => `<option value="${stars}">${stars} / 5 stars</option>`).join("")}
         </select><label>Written review<textarea name="body" maxlength="1000" required></textarea></label>
-        <p class="fine">Your display name and review are public. Keep private contact or handoff details out of the review.</p>
+        <p class="fine">${b.role === "renter" ? "Describe equipment condition, reliability, and performance. Your review appears on the listing and the owner’s profile." : "Your review appears on the renter’s profile."} Your display name is public. Keep private contact or handoff details out of the review.</p>
         <p class="form-error" role="alert"></p><button type="submit" class="dark">Publish review</button></form>`
       }</section>`;
   }

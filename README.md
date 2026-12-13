@@ -25,6 +25,10 @@ The renter and owner also have shortcuts in the **Sign in** dialog. Sign in as s
 
 To reset, stop the server with **Ctrl+C** and run `npm run demo` again. It creates the same sample states with current dates and preserves the previous rehearsal and any other database. To switch roles, sign out and back in, or use separate Chrome profiles. Incognito windows share cookies with each other. [Presentation walkthrough](PRESENTATION.md)
 
+### Standalone browser demo
+
+Run `node scripts/build-standalone-demo.mjs /path/to/NeighborRent-Interactive-Demo.html` from the checkout, then open the generated file in Chrome. The file contains the 20-item catalog, image assets, filters, sorting, calculator, simulated requests, and practice reviews. Browser storage keeps changes in the current Chrome profile and file location. The full rehearsal remains available for owner and staff workflows.
+
 ## Technology and standard local startup
 
 The app uses Node.js 24, Express, and SQLite via `node:sqlite`. Express serves plain HTML, JavaScript modules, and CSS. SQLite stores listings, reservations, sessions, condition records, cases, reviews, and transaction events. `server.js` provides the API and authentication. Separate modules handle the booking lifecycle, coordination, commerce, staff permissions, and optional Stripe test processing. Chromium and Playwright run the browser workflows.
@@ -90,7 +94,7 @@ Open **Transactions and earnings** in **My rentals** for itemized records, expec
 
 ## Ratings and staff tools
 
-After completion, each renter and owner may leave one star rating and written review for the other participant. Public profiles show display names, optional bios, verified rental reviews, and completed counts by role. A verified review confirms participation in a completed rental. Signed-in users can report a review for staff moderation.
+After completion, each renter and owner may leave one star rating and written review for the other participant. Renter reviews also appear on the associated equipment listing, newest first. Illustrative sample feedback is labeled and excluded from rental-review averages. Public profiles show display names, optional bios, verified rental reviews, and completed counts by role. A verified review confirms participation in a completed rental. Signed-in users can report a review for staff moderation.
 
 To enable the restricted staff view, supply `NEIGHBORRENT_ADMIN_EMAIL` and `NEIGHBORRENT_ADMIN_PASSWORD` through the deployment environment. Use a dedicated, unused email and a strong unique password of at least 16 characters. The app provisions a separate staff account and rejects attempts to use an existing customer account. Both settings are required and should be supplied through secure configuration. The browser suite uses a temporary staff account against an isolated database.
 
@@ -136,7 +140,7 @@ A hosting target, public domain/TLS route, and durable volume still have to be s
 
 ### Rehearsal data and deployment status
 
-`npm run demo` prepares eight labeled sample listings and four records prefixed with **DEMO scenario**. They cover a pending request, a reservation awaiting payment, an active rental, and a returned rental with an open case. The pressure washer uses a generated demonstration photo. Other sample listings use category illustrations. The records contain simulated payments and sample evidence notes. They contain no actual reviews, customer research, or transactions.
+`npm run demo` prepares 20 labeled sample listings and four records prefixed with **DEMO scenario**. They cover a pending request, a reservation awaiting payment, an active rental, and a returned rental with an open case. Listings use generated demonstration images and illustrations. The records contain simulated payments and sample evidence notes. They contain no actual reviews, customer research, or transactions.
 
 For manual database preparation, run `npm run demo:prepare -- data/custom-rehearsal.sqlite` with an unused filename. It refuses to overwrite a database. Use `npm run demo` when you also want the local support account.
 

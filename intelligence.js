@@ -7,6 +7,10 @@ export const equipment = {
   Moving: ["Dolly", "Moving blankets", "Hand truck"],
   "Parties & events": ["Folding tables", "Speaker", "Canopy"],
   "Outdoor adventure": ["Tent", "Cooler", "Camping stove"],
+  "Tools and Equipment": ["Drill", "Circular saw", "Ladder", "Pressure washer"],
+  "Tables and Seating": ["Folding table", "Banquet table", "Folding chairs"],
+  "Event Decorations": ["Wedding arch", "Backdrop stand", "Table linens", "Centerpieces"],
+  "Lighting and Party Equipment": ["String lights", "Speaker", "Projector", "Portable heater"],
 };
 
 export function createIntelligence(db, fail) {

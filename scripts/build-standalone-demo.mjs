@@ -1,0 +1,36 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
+const docs = new URL("../docs/", import.meta.url);
+const read = (file) => readFile(new URL(file, docs), "utf8");
+const output = resolve(process.argv[2] ?? "NeighborRent-Interactive-Demo.html");
+const [template, styles, demoStyles, app, pricing, catalogText] =
+  await Promise.all(["index.html", "styles.css", "demo.css", "app.js", "pricing.js", "catalog.json"].map(read));
+const catalog = JSON.parse(catalogText);
+const types = { svg: "image/svg+xml", jpg: "image/jpeg", webp: "image/webp" };
+const images = Object.fromEntries(await Promise.all(
+  [...new Set(["2.svg", ...catalog.map((item) => item.image)])].map(async (name) => {
+    const content = await readFile(new URL("images/" + name, docs));
+    return [name, `data:${types[name.split(".").at(-1)]};base64,${content.toString("base64")}`];
+  }),
+));
+
+function replaceOnce(source, token, replacement) {
+  if (source.split(token).length !== 2) throw new Error("Expected one occurrence of " + token);
+  return source.replace(token, () => replacement);
+}
+
+const data = JSON.stringify({ catalog, images }).replaceAll("<", "\\u003c");
+const script = pricing.replace(/^export /gm, "") + "\n" +
+  replaceOnce(app, 'import { demoProtectionFee, rentalPricing } from "./pricing.js";', "");
+if (/<\/script/i.test(script)) throw new Error("Inline script contains an HTML closing tag.");
+
+let html = replaceOnce(template, '<link rel="stylesheet" href="./styles.css">', `<style>\n${styles}\n</style>`);
+html = replaceOnce(html, '<link rel="stylesheet" href="./demo.css">', `<style>\n${demoStyles}\n</style>`);
+html = replaceOnce(html, '<script type="module" src="./app.js"></script>', "");
+html = replaceOnce(html, 'src="./images/2.svg"', `src="${images["2.svg"]}"`);
+html = html.replaceAll('href="./"', 'href="#main"');
+html = replaceOnce(html, "</body>",
+  `<script type="application/json" id="embedded-demo">${data}</script>\n<script type="module">\n${script}\n</script>\n</body>`);
+await writeFile(output, html);
+console.log("Standalone demo written to " + output);

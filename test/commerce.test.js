@@ -235,14 +235,16 @@ test("delivery and protection are server-priced, quotes persist, and cancellatio
 });
 
 test("staff case review leaves financial and closure rules intact, and reviews require completed rentals", async (t) => {
-  const { owner, renter, other, guest, staff, members, reserve } =
+  const { owner, renter, other, guest, staff, members, listingId, reserve } =
     await fixture(t);
   assert.equal((await guest("/api/admin/overview")).status, 401);
   assert.equal((await renter("/api/admin/overview")).status, 403);
   const booking = await reserve({ protection: true });
   const id = booking.data.id,
     flow = `/api/bookings/${id}/lifecycle`,
-    review = `/api/bookings/${id}/review`;
+    review = `/api/bookings/${id}/review`,
+    listing = `/api/listings/${listingId}`;
+  assert.equal((await renter(listing)).data.reviewableRental, null);
   assert.equal(
     (await renter(review, { stars: 5, body: "Too soon" })).status,
     409,
@@ -311,6 +313,8 @@ test("staff case review leaves financial and closure rules intact, and reviews r
     (await renter(review, { stars: 6, body: "Invalid rating" })).status,
     400,
   );
+  assert.equal((await renter(listing)).data.reviewableRental, id);
+  assert.equal((await other(listing)).data.reviewableRental, null);
   const published = await renter(review, {
     stars: 5,
     body: "Well maintained dolly.",
@@ -339,6 +343,11 @@ test("staff case review leaves financial and closure rules intact, and reviews r
   assert.equal(profile.owned, 1);
   assert.equal(profile.average, 5);
   assert.equal(profile.reviews[0].verified, 1);
+  const equipment = (await guest(listing)).data;
+  assert.equal(equipment.review_count, 1);
+  assert.equal(equipment.review_average, 5);
+  assert.deepEqual(equipment.equipmentReviews.map(({ body }) => body), ["Well maintained dolly."]);
+  assert.equal((await renter(listing)).data.reviewableRental, null);
   assert.equal(profile.email, undefined);
   assert.equal((await guest(`/api/profiles/${members.renter}`)).data.rented, 1);
   assert.equal(
@@ -376,6 +385,8 @@ test("staff case review leaves financial and closure rules intact, and reviews r
   );
   const moderated = (await guest(`/api/profiles/${members.owner}`)).data;
   assert.equal(moderated.reviews.length, 0);
+  assert.deepEqual((await guest(listing)).data.equipmentReviews, []);
+  assert.equal((await guest(listing)).data.review_count, 0);
   assert.equal(moderated.owned, 1);
 
   const secondListing = (

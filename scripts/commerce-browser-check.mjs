@@ -98,7 +98,7 @@ try {
   const comparable = await api(owner, "/api/listings", {
     title: "Second drill",
     area: "Campus area",
-    category: "Tools & DIY",
+    category: "Tools and Equipment",
     price: 16,
     description: "Includes screwdriver bits.",
   });
@@ -110,7 +110,7 @@ try {
     .getByText("Compare local daily prices", { exact: true })
     .click();
   await expect(
-    modal(renter).getByText(/Median of 1 matching listing/),
+    modal(renter).getByText(/Median of \d+ matching listing/),
   ).toBeVisible();
   await expect(
     modal(renter).getByRole("link", { name: "Second drill" }),

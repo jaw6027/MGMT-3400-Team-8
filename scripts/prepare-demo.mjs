@@ -187,7 +187,7 @@ try {
   });
   prepared = true;
   console.log(
-    "Prepared 8 sample listings and 4 labeled rental scenarios in " + output,
+    "Prepared 20 sample listings and 4 labeled rental scenarios in " + output,
   );
   if (serve) {
     console.log(`

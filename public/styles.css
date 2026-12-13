@@ -1485,3 +1485,18 @@ header nav a[aria-current="page"] {
   background: white;
   color: var(--ink);
 }
+
+.equipment-rating {
+  font-size: .9rem;
+  line-height: 1.5;
+}
+
+.equipment-rating span {
+  color: #825016;
+  letter-spacing: .06em;
+}
+
+.equipment-reviews li {
+  margin-bottom: .75rem;
+  overflow-wrap: anywhere;
+}

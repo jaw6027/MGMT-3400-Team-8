@@ -91,7 +91,9 @@ test("production refuses a legacy demo database without deleting its records", (
   const dir = mkdtempSync(path.join(tmpdir(), "neighborrent-launch-audit-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "demo.sqlite");
-  createApp(file, { seedDemo: true, provider: null }).db.close();
+  const legacy = createApp(file, { seedDemo: true, provider: null }).db;
+  legacy.exec("DELETE FROM listings WHERE id > 8");
+  legacy.close();
   assert.throws(
     () =>
       createApp(file, {
