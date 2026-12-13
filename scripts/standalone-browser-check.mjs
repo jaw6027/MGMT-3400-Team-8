@@ -353,27 +353,72 @@ try {
 
   assert.deepEqual([...new Set(requests)], [origin]);
   assert.deepEqual(errors, []);
-  const restricted = await context.newPage();
   const restrictedUrl = (await startServer()) + "/forms-disabled.html";
   const restrictedErrors = [];
-  restricted.on("pageerror", (error) => restrictedErrors.push(error.message));
-  restricted.on("console", (message) => {
-    if (message.type() === "error") restrictedErrors.push(message.text());
-  });
-  await restricted.route("**/*", (route) =>
-    route.request().url() === restrictedUrl ? route.continue() : route.abort());
-  await restricted.goto(restrictedUrl);
-  await restricted.getByRole("button", { name: "Add Cordless drill kit to cart" }).click();
-  await restricted.getByRole("button", { name: /Cart 1/ }).click();
+  async function openRestricted(context) {
+    const restricted = await context.newPage();
+    restricted.on("pageerror", (error) => restrictedErrors.push(error.message));
+    restricted.on("console", (message) => {
+      if (message.type() === "error") restrictedErrors.push(message.text());
+    });
+    await restricted.route("**/*", (route) =>
+      route.request().url() === restrictedUrl ? route.continue() : route.abort());
+    await restricted.goto(restrictedUrl);
+    return restricted;
+  }
+  let restricted = await openRestricted(context);
+  await restricted.getByRole("button", { name: "Add Portable 1080p projector to cart" }).click();
+  await restricted.getByRole("button", { name: "Add Padded outdoor folding chair to cart" }).click();
+  await restricted.getByRole("button", { name: /Cart 2/ }).click();
   await restricted.getByRole("button", { name: "Proceed to checkout" }).click();
   const restrictedCheckout = restricted.locator("#checkout-page");
+  const place = restrictedCheckout.getByRole("button", { name: "Place rental request" });
   await expect(restrictedCheckout.getByRole("heading", { name: "Review rental request" })).toBeVisible();
   await expect(restricted.getByRole("dialog")).toBeHidden();
-  await expect(restrictedCheckout.getByLabel("Pickup date")).toHaveValue("");
-  await expect(restrictedCheckout.getByLabel("Return date")).toBeEditable();
+  const projectorDates = restrictedCheckout.getByRole("group", { name: "Portable 1080p projector" });
+  const chairDates = restrictedCheckout.getByRole("group", { name: "Padded outdoor folding chair" });
+  await expect(projectorDates.getByLabel("Pickup date")).toHaveValue("");
+  await expect(projectorDates.getByLabel("Return date")).toBeEditable();
+  await place.click();
+  await expect(restrictedCheckout.getByRole("alert")).toContainText("Choose valid pickup and return dates");
+  await projectorDates.getByLabel("Pickup date").fill(day(11));
+  await projectorDates.getByLabel("Return date").fill(day(11));
+  await chairDates.getByLabel("Pickup date").fill(day(11));
+  await chairDates.getByLabel("Return date").fill(day(12));
+  await chairDates.getByLabel("Quantity").selectOption("2");
+  await place.click();
+  await expect(restrictedCheckout.getByRole("alert")).toHaveText("Choose a simulated payment method.");
+  await restrictedCheckout.getByRole("radio", { name: "PayPal" }).check();
+  await place.click();
+  const confirmation = restricted.getByRole("dialog");
+  const status = confirmation.getByRole("status");
+  await expect(status).toHaveText(/Rental request saved\. Order NR-DEMO-\d+\./);
+  const order = (await status.textContent()).match(/NR-DEMO-\d+/)[0];
+  const receipt = confirmation.locator(".demo-rental-list > li").filter({ hasText: order });
+  await expect(receipt.locator(".request-items > li")).toHaveText([
+    new RegExp(`Portable 1080p projector.*${day(11)} to ${day(11)}.*Qty 1`, "s"),
+    new RegExp(`Padded outdoor folding chair.*${day(11)} to ${day(12)}.*Qty 2`, "s"),
+  ]);
+  await expect(receipt.locator("details[open]")).toContainText("Simulated payment method: PayPal");
+  await expect(receipt.locator("dt")).toHaveText([
+    "Equipment subtotal", "Demo service fee (5%)", "Demo sales tax (8.25%)",
+    "Refundable security deposit", "Demo request total",
+  ]);
+  await expect(receipt.locator("dd")).toHaveText(["$70.00", "$3.50", "$6.06", "$25.00", "$104.56"]);
+  await expect(restricted.locator("#cart-count")).toHaveText("0");
+  await restricted.reload();
+  await restricted.getByRole("button", { name: "My demo rentals" }).click();
+  await expect(receipt.locator(".demo-order-number")).toContainText(order);
+  await expect(restricted.locator("#cart-count")).toHaveText("0");
+  await context.close();
+  context = await open();
+  restricted = await openRestricted(context);
+  await restricted.getByRole("button", { name: "My demo rentals" }).click();
+  await expect(restricted.getByText(`Order ${order} · Submitted`, { exact: true })).toBeVisible();
+  await expect(restricted.locator("#cart-count")).toHaveText("0");
   assert.deepEqual(restrictedErrors, []);
   await restricted.close();
-  console.log("Proceed to Checkout opened the generated demo with browser form submission disabled.");
+  console.log("Checkout and Place Rental Request worked with browser form submission disabled. The saved receipt survived reload and browser restart.");
   console.log("Standalone Chromium passed: 20 listings and images; combined neighborhood, price, keyword and sort filters; validated requests and reviews; persistent cart, nationwide city, county and ZIP search, itemized fees, four simulated payment methods, saved order numbers and mobile checkout.");
 } finally {
   await context?.close();

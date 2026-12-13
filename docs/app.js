@@ -197,7 +197,7 @@ function linePrice(line) {
   return `${days} ${days === 1 ? "day" : "days"} × ${price(line.dailyRate)}${line.quantity > 1 ? ` × ${line.quantity} units or sets` : ""} = ${price(line.total)} total`;
 }
 
-function priceBreakdown(quote) {
+function priceBreakdown(quote, totalLabel = "Estimated total") {
   const rate = (bps) => bps / 100 + "%";
   const rows = [
     ["Equipment subtotal", quote.equipment],
@@ -206,7 +206,7 @@ function priceBreakdown(quote) {
     quote.protection ? ["Demo protection (no coverage)", quote.protection] : null,
     [`Demo sales tax (${rate(quote.taxBps)})`, quote.tax],
     ["Refundable security deposit", quote.deposit],
-    ["Estimated total", quote.estimatedTotal],
+    [totalLabel, quote.estimatedTotal],
   ].filter(Boolean);
   return `<dl class="price-breakdown">${rows.map(([label, amount]) =>
     `<div><dt>${label}</dt><dd>${price(amount)}</dd></div>`).join("")}</dl>
@@ -276,13 +276,13 @@ function showRentals(confirmed = null) {
       ${request.items.length > 1 ? `<p><strong>Request total ${price(request.total)} · ${escape(request.status)}</strong></p>` : ""}
       <ul class="request-items">${request.items.map((line) => `<li>
         ${request.items.length > 1 ? `<strong>${escape(line.title ?? equipmentById(line.listingId)?.title ?? "Equipment")}</strong>` : ""}
-        <p>${escape(line.start)} to ${escape(line.end)} · ${price(line.total)} · ${line.quantity > 1 ? `Qty ${line.quantity} · ` : ""}${escape(request.status)}</p>
+        <p>${escape(line.start)} to ${escape(line.end)} · ${price(line.total)} · ${escape(request.status)}${request.paymentMethod || line.quantity > 1 ? ` · Qty ${line.quantity}` : ""}</p>
         ${line.days ? `<p class="fine">${linePrice(line)}</p>` : ""}
         ${equipmentById(line.listingId) ? `<a class="text" href="#listing/${line.listingId}">View listing and review</a>` : ""}
       </li>`).join("")}</ul>
       ${request.pricing ? `<details ${confirmed?.id === request.id ? "open" : ""}><summary>Payment and price breakdown</summary>
         <p>${request.paymentMethod ? `Simulated payment method: <strong>${escape(paymentMethods[request.paymentMethod])}</strong>. No charge was made.` : "Submitted without a demo payment method. No charge was made."}</p>
-        ${priceBreakdown(request.pricing)}</details>` : ""}
+        ${priceBreakdown(request.pricing, "Demo request total")}</details>` : ""}
       <button class="text" type="button" data-remove="${escape(request.id)}">Remove demo request</button>
     </li>`);
     openDialog("ACADEMIC DEMO", "My demo rentals", `
@@ -454,7 +454,7 @@ function showCheckout(cart = null, persistedCart = cart) {
         <h2 id="checkout-summary-title">Price summary</h2>
         <div id="checkout-prices" aria-live="polite"></div>
         <p class="form-error" role="alert"></p>
-        <button class="dark full" type="submit">Place rental request</button>
+        <button class="dark full" id="place-rental-request" type="button">Place rental request</button>
       </section>
     </form>`;
   const form = $("#checkout-form");
@@ -463,9 +463,12 @@ function showCheckout(cart = null, persistedCart = cart) {
       "<p>Confirm valid dates for every item to see fees, taxes, and your estimated total.</p>";
   });
   $("#back-to-cart").onclick = () => showCart(editor.drafts(), editor.savedCart());
-  form.onsubmit = (event) => {
-    event.preventDefault();
+  form.querySelector("#place-rental-request").addEventListener("click", () => {
     const draft = editor.drafts();
+    if (!draft.length) {
+      editor.feedback.textContent = "Add equipment to the cart before placing a rental request.";
+      return;
+    }
     for (const [index, line] of draft.entries()) {
       const item = equipmentById(line.listingId);
       const invalid = rentalError(item, line);
@@ -486,7 +489,7 @@ function showCheckout(cart = null, persistedCart = cart) {
     } catch (error) {
       editor.feedback.textContent = error.message;
     }
-  };
+  });
   if (dialog.open) dialog.close();
   $("#checkout-title").focus({ preventScroll: true });
   window.scrollTo({ top: 0, behavior: "instant" });
