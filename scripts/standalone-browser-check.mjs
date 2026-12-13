@@ -36,6 +36,14 @@ function watch(page) {
 }
 const day = (offset) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
 const tomorrow = day(1);
+const rejectWrites = (page) => page.evaluate(() => {
+  window.testOriginalSetItem = Storage.prototype.setItem;
+  Storage.prototype.setItem = () => { throw new DOMException("Quota exceeded", "QuotaExceededError"); };
+});
+const allowWrites = (page) => page.evaluate(() => {
+  Storage.prototype.setItem = window.testOriginalSetItem;
+  delete window.testOriginalSetItem;
+});
 
 try {
   context = await open();
@@ -205,11 +213,15 @@ try {
   await expect(page.locator("#cart-count")).toHaveText("3");
   await page.getByRole("button", { name: /Cart 3/ }).click();
   const urlBeforeCheckout = page.url();
+  await rejectWrites(page);
   await dialog.getByRole("button", { name: "Proceed to checkout" }).click();
   const draftCheckout = page.locator("#checkout-page");
   await expect(draftCheckout.getByRole("heading", { name: "Review rental request" })).toBeVisible();
   await expect(dialog).toBeHidden();
+  await expect(draftCheckout.getByRole("heading", { name: "Review rental request" })).toBeFocused();
+  await expect(draftCheckout.getByRole("heading", { name: "Review rental request" })).toBeInViewport();
   assert.equal(page.url(), urlBeforeCheckout);
+  await allowWrites(page);
   await expect(draftCheckout.locator("[data-cart-line]")).toHaveCount(3);
   await draftCheckout.getByRole("button", { name: "Place rental request" }).click();
   await expect(draftCheckout.getByRole("alert")).toContainText("Choose valid pickup");
@@ -288,6 +300,12 @@ try {
   await expect(projector.getByLabel("Return date")).toHaveValue(day(6));
   await dialog.getByRole("button", { name: "Proceed to checkout" }).click();
   await checkout.getByRole("radio", { name: "Credit or debit card" }).check();
+  await rejectWrites(page);
+  await checkout.getByRole("button", { name: "Place rental request" }).click();
+  await expect(checkout.getByRole("alert")).toContainText("The request was not saved.");
+  await expect(page.locator("#cart-count")).toHaveText("4");
+  await expect(dialog).toBeHidden();
+  await allowWrites(page);
   await checkout.getByRole("button", { name: "Place rental request" }).click();
   await expect(dialog.getByRole("status")).toHaveText("Rental request saved. Order NR-DEMO-0002.");
   await expect(dialog.getByText("Request total $136.39 · Submitted")).toBeVisible();

@@ -324,7 +324,7 @@ function cartLineMarkup(line, removable = false) {
   </fieldset>`;
 }
 
-function wireCartEditor(form, cart, showEstimate) {
+function wireCartEditor(form, persistedCart, showEstimate) {
   const fields = [...form.querySelectorAll("[data-cart-line]")];
   const feedback = form.querySelector(".form-error");
   const drafts = () => fields.map((field) => ({
@@ -350,39 +350,39 @@ function wireCartEditor(form, cart, showEstimate) {
     showEstimate(quotes.filter(Boolean), quotes.every(Boolean));
   }
 
-  let lastSaved = cart;
-  function saveDraft(draft) {
+  let lastSaved = persistedCart;
+  function currentState() {
     const state = readDemoState();
     if (state.cart.length !== lastSaved.length || state.cart.some((line, index) =>
       rentalKey(line) !== rentalKey(lastSaved[index]) || line.quantity !== lastSaved[index].quantity)) {
       throw new Error("This cart changed in another tab. Reopen the cart to review it.");
     }
-    storeCart(state, draft);
-    lastSaved = draft;
-    return { ...state, cart: draft };
+    return state;
   }
 
   form.addEventListener("input", (event) => {
     if (!event.target.closest("[data-cart-line]")) return;
     updatePrices();
     try {
-      saveDraft(drafts());
+      const draft = drafts();
+      storeCart(currentState(), draft);
+      lastSaved = draft;
       feedback.textContent = "";
     } catch (error) {
       feedback.textContent = error.message;
     }
   });
   updatePrices();
-  return { drafts, saveDraft, fields, feedback };
+  return { drafts, currentState, fields, feedback, savedCart: () => lastSaved };
 }
 
-function showCart() {
+function showCart(cart = null, persistedCart = cart) {
   leaveCheckout();
   listingDialogHash = "";
   if (location.hash.startsWith("#listing/")) location.hash = "equipment";
-  let cart;
   try {
-    ({ cart } = readDemoState());
+    cart ??= readDemoState().cart;
+    persistedCart ??= cart;
   } catch {
     openDialog("ACADEMIC DEMO", "Rental cart", "<p>This browser couldn’t read your cart. Open the downloaded file directly in Chrome with browser storage enabled.</p>");
     return;
@@ -397,7 +397,7 @@ function showCart() {
     </form>` : '<p class="empty">Your cart is empty. Browse equipment to add a listing.</p>');
   const form = $("#cart-form");
   if (!form) return;
-  const editor = wireCartEditor(form, cart, (quoted, valid) => {
+  const editor = wireCartEditor(form, persistedCart, (quoted, valid) => {
     const subtotal = quoted.reduce((sum, line) => sum + line.total, 0);
     $("#cart-total").textContent = valid ? `Combined rental total: ${price(subtotal)}` :
       `Subtotal for items with valid dates: ${price(subtotal)}`;
@@ -405,9 +405,9 @@ function showCart() {
   for (const button of form.querySelectorAll("[data-remove-line]")) {
     button.onclick = () => {
       try {
-        const state = readDemoState();
-        storeCart(state, state.cart.filter((item) => item.listingId !== Number(button.dataset.removeLine)));
-        showCart();
+        const remaining = editor.drafts().filter((item) => item.listingId !== Number(button.dataset.removeLine));
+        storeCart(editor.currentState(), remaining);
+        showCart(remaining);
         (dialog.querySelector("[data-remove-line]") ?? dialog.querySelector(".close")).focus();
       } catch {
         editor.feedback.textContent = "This browser couldn’t remove the item.";
@@ -417,20 +417,17 @@ function showCart() {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     try {
-      const draft = editor.drafts();
-      editor.saveDraft(draft);
-      showCheckout(draft);
-      dialog.close();
-      $("#checkout-title").focus();
+      showCheckout(editor.drafts(), editor.savedCart());
     } catch (error) {
       editor.feedback.textContent = error.message;
     }
   });
 }
 
-function showCheckout(cart = null) {
+function showCheckout(cart = null, persistedCart = cart) {
   try {
     cart ??= readDemoState().cart;
+    persistedCart ??= cart;
     if (!cart.length) {
       showCart();
       return;
@@ -461,13 +458,12 @@ function showCheckout(cart = null) {
         <button class="dark full" type="submit">Place rental request</button>
       </section>
     </form>`;
-  $("#checkout-title").focus();
-  $("#back-to-cart").onclick = showCart;
   const form = $("#checkout-form");
-  const editor = wireCartEditor(form, cart, (quoted, valid) => {
+  const editor = wireCartEditor(form, persistedCart, (quoted, valid) => {
     $("#checkout-prices").innerHTML = valid ? priceBreakdown(checkoutPricing(quoted)) :
       "<p>Confirm valid dates for every item to see fees, taxes, and your estimated total.</p>";
   });
+  $("#back-to-cart").onclick = () => showCart(editor.drafts(), editor.savedCart());
   form.onsubmit = (event) => {
     event.preventDefault();
     const draft = editor.drafts();
@@ -487,11 +483,14 @@ function showCheckout(cart = null) {
       return;
     }
     try {
-      submitRequest(editor.saveDraft(draft), draft.map(quoteLine), method);
+      submitRequest(editor.currentState(), draft.map(quoteLine), method);
     } catch (error) {
       editor.feedback.textContent = error.message;
     }
   };
+  if (dialog.open) dialog.close();
+  $("#checkout-title").focus({ preventScroll: true });
+  window.scrollTo({ top: 0, behavior: "instant" });
 }
 
 function showListing(item) {
@@ -701,7 +700,7 @@ function finishClose() {
 
 $("#calculator-button").addEventListener("click", showCalculator);
 $("#rentals-button").addEventListener("click", () => showRentals());
-$("#cart-button").addEventListener("click", showCart);
+$("#cart-button").addEventListener("click", () => showCart());
 for (const link of document.querySelectorAll('a[href="#equipment"], a[href="#main"]')) {
   link.addEventListener("click", leaveCheckout);
 }
