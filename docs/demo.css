@@ -35,7 +35,7 @@ a.item-card {
 @media (max-width: 640px) {
   header nav {
     display: grid;
-    grid-template-columns: auto repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
 
@@ -172,4 +172,76 @@ a.item-card {
   color: var(--ink);
   font-weight: 700;
   padding: .75rem;
+}
+
+
+.demo-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.demo-card .item-card {
+  flex: 1;
+  border: 0;
+  border-radius: 0;
+}
+
+.demo-card .item-card:hover {
+  transform: none;
+}
+
+.demo-card .card-cart {
+  margin: 0 12px 12px;
+  min-height: 44px;
+}
+
+#cart-button svg {
+  vertical-align: text-bottom;
+}
+
+#cart-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.marketplace-feedback:empty {
+  display: none;
+}
+
+#catalog-form .search select {
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  display: block;
+  width: 100%;
+}
+
+.cart-line {
+  min-width: 0;
+  margin-bottom: 1rem;
+}
+
+.cart-line legend {
+  font-weight: 700;
+  padding-inline: .25rem;
+}
+
+.cart-price, #cart-total {
+  font-weight: 700;
+}
+
+.demo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.request-items {
+  list-style: none;
+  padding: 0;
 }

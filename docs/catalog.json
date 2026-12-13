@@ -3,7 +3,7 @@
     "id": 1,
     "title": "Electric pressure washer",
     "category": "Tools and Equipment",
-    "area": "Campus area",
+    "area": "Bakersfield",
     "price": 3500,
     "description": "Give your patio a fresh start. Includes hose, spray wand, and three nozzles. Pickup and return clean; owner will explain setup.",
     "image": "rehearsal-pressure-washer.jpg",
@@ -14,253 +14,278 @@
     "blockedDays": [
       2,
       3
-    ]
+    ],
+    "keywords": "power washing patio cleaning"
   },
   {
     "id": 2,
     "title": "Carpet & upholstery cleaner",
     "category": "Tools and Equipment",
-    "area": "Downtown",
+    "area": "Downtown Bakersfield",
     "price": 2800,
     "description": "A weekend refresh for rugs, couches, and car seats. Cleaning solution is not included.",
     "image": "0.svg",
     "sampleReview": {
       "stars": 4,
       "body": "The upholstery attachment picked up water well. A dried coffee spot needed two passes."
-    }
+    },
+    "keywords": "carpet cleaner rug extractor upholstery"
   },
   {
     "id": 3,
     "title": "Cordless drill kit",
     "category": "Tools and Equipment",
-    "area": "Campus area",
+    "area": "Bakersfield",
     "price": 1200,
     "description": "Drill, two batteries, charger, and a set of common bits in a carry case. Ideal for your next small project.",
     "image": "2.svg",
     "sampleReview": {
       "stars": 5,
       "body": "Both batteries held a charge and the bits were sorted in the case. The drill drove deck screws without stalling."
-    }
+    },
+    "keywords": "drill drills cordless driver bits"
   },
   {
     "id": 4,
     "title": "Folding tables · set of two",
     "category": "Tables and Seating",
-    "area": "Downtown",
+    "area": "Seven Oaks",
     "price": 2000,
     "description": "Two six-foot folding tables for a backyard gathering or campus event. A larger vehicle is recommended for pickup.",
     "image": "banquet-table.webp",
     "sampleReview": {
       "stars": 5,
       "body": "Both tables locked firmly in place, and the tops wiped clean after lunch."
-    }
+    },
+    "keywords": "folding tables event furniture"
   },
   {
     "id": 5,
     "title": "Heavy-duty moving dolly",
     "category": "Tools and Equipment",
-    "area": "Campus area",
+    "area": "Oildale",
     "price": 1500,
     "description": "Make moving day a little easier. Hand truck with straps for boxes and furniture. Check load limits with the owner.",
     "image": "3.svg",
     "sampleReview": {
       "stars": 4,
       "body": "The wheels rolled smoothly on the sidewalk. We used both straps to keep a bookcase steady."
-    }
+    },
+    "keywords": "hand truck moving boxes trolley"
   },
   {
     "id": 6,
     "title": "Four-person camping tent",
     "category": "Tools and Equipment",
-    "area": "West side",
+    "area": "Rosedale",
     "price": 2200,
     "description": "Room for a weekend away. Includes rainfly, stakes, and carry bag. Please return dry and clean.",
     "image": "5.svg",
     "sampleReview": {
       "stars": 4,
       "body": "The poles and stakes were all there. The rainfly held up during a short overnight shower."
-    }
+    },
+    "keywords": "camping tent shelter outdoor"
   },
   {
     "id": 7,
     "title": "Electric lawn mower",
     "category": "Tools and Equipment",
-    "area": "West side",
+    "area": "Rosedale",
     "price": 3000,
     "description": "Battery-powered mower with charger and collection bag. Great for a small yard.",
     "image": "1.svg",
     "sampleReview": {
       "stars": 5,
       "body": "The mower started immediately and one charge covered a small yard. The catch bag was easy to empty."
-    }
+    },
+    "keywords": "lawn mower garden grass yard"
   },
   {
     "id": 8,
     "title": "Portable party speaker",
     "category": "Lighting and Party Equipment",
-    "area": "Campus area",
+    "area": "Downtown Bakersfield",
     "price": 2500,
     "description": "Bluetooth speaker with a microphone for small gatherings. Ask the owner about battery life and setup.",
     "image": "4.svg",
     "sampleReview": {
       "stars": 4,
       "body": "Bluetooth paired quickly and the microphone was clear indoors. We kept it plugged in for a longer party."
-    }
+    },
+    "keywords": "speaker bluetooth sound audio party microphone"
   },
   {
     "id": 9,
     "title": "Cordless circular saw kit",
     "category": "Tools and Equipment",
-    "area": "North campus",
+    "area": "Oildale",
     "price": 1900,
     "description": "A 6½-inch battery-powered saw with a framing blade, rip guide, charger, and two batteries. Bring eye protection.",
     "image": "saw.webp",
     "sampleReview": {
       "stars": 5,
       "body": "The blade cut cleanly through plywood and the spare battery lasted through the last few cuts."
-    }
+    },
+    "keywords": "circular saw power tools woodworking"
   },
   {
     "id": 10,
     "title": "14-foot telescoping ladder",
     "category": "Tools and Equipment",
-    "area": "West side",
+    "area": "Rosedale",
     "price": 2400,
     "description": "Compact aluminum ladder with locking rungs and non-slip feet. Retracts for transport in a hatchback. Rated for up to 300 lb.",
     "image": "ladder.webp",
     "sampleReview": {
       "stars": 4,
       "body": "The rung locks were easy to check. The ladder felt steady on level concrete."
-    }
+    },
+    "keywords": "ladder extension telescoping aluminum"
   },
   {
     "id": 11,
     "title": "Random orbital sander",
     "category": "Tools and Equipment",
-    "area": "Downtown",
+    "area": "Downtown Bakersfield",
     "price": 1400,
     "description": "Corded 5-inch sander with a dust bag and a starter pack of 80- and 120-grit discs. Useful for furniture and trim.",
     "image": "sander.webp",
     "sampleReview": {
       "stars": 5,
       "body": "The sanding pad held its discs securely and the dust bag caught most of the debris."
-    }
+    },
+    "keywords": "sander sanding woodworking"
   },
   {
     "id": 12,
     "title": "Padded outdoor folding chair",
     "category": "Tables and Seating",
-    "area": "West side",
+    "area": "Seven Oaks",
     "price": 800,
     "description": "Steel-frame camp chair with a cup holder and carry bag. Folds small for a picnic, game, or campfire.",
     "image": "camp-chair.webp",
     "sampleReview": {
       "stars": 4,
       "body": "The seat was comfortable for an afternoon game. The carry bag zipper was a little stiff."
-    }
+    },
+    "keywords": "chair chairs outdoor seat seating camping",
+    "stock": 3
   },
   {
     "id": 13,
     "title": "Six black folding event chairs",
     "category": "Tables and Seating",
-    "area": "Campus area",
+    "area": "Bakersfield",
     "price": 1800,
     "description": "Matching folding chairs with washable resin seats, rubber feet, and a carry strap. Stack flat in a small SUV.",
     "image": "event-chairs.webp",
     "sampleReview": {
       "stars": 5,
       "body": "All six frames locked firmly and the chairs stacked neatly in the car."
-    }
+    },
+    "keywords": "chair chairs seats seating event furniture",
+    "stock": 2
   },
   {
     "id": 14,
     "title": "Eight-foot banquet table",
     "category": "Tables and Seating",
-    "area": "North campus",
+    "area": "Seven Oaks",
     "price": 2600,
     "description": "Heavy-duty white folding table for buffet service or seating up to eight. The top folds in half for transport.",
     "image": "banquet-table.webp",
     "sampleReview": {
       "stars": 4,
       "body": "The legs locked securely and the top had room for trays and drinks. Two people made carrying it easier."
-    }
+    },
+    "keywords": "folding tables banquet furniture"
   },
   {
     "id": 15,
     "title": "Round wedding arch with flowers",
     "category": "Event Decorations",
-    "area": "Downtown",
+    "area": "Downtown Bakersfield",
     "price": 4200,
     "description": "Seven-foot black metal arch with a detachable cream faux-floral accent, base plates, and assembly hardware. Use indoors or secure it outdoors.",
     "image": "wedding-arch.webp",
     "sampleReview": {
       "stars": 5,
       "body": "The hardware was packed by step and the flowers held their shape after transport."
-    }
+    },
+    "keywords": "wedding ceremony flowers arch décor"
   },
   {
     "id": 16,
     "title": "Backdrop stand with ivory drape",
     "category": "Event Decorations",
-    "area": "Campus area",
+    "area": "Oildale",
     "price": 3000,
     "description": "Adjustable stand up to eight feet wide with two clamps, an ivory drape, and a storage bag. Suitable for an indoor photo booth.",
     "image": "backdrop.webp",
     "sampleReview": {
       "stars": 4,
       "body": "The clamps held the drape flat. We added our own weights for extra stability."
-    }
+    },
+    "keywords": "photo booth curtain stand backdrop"
   },
   {
     "id": 17,
     "title": "Ivory and sage table linen set",
     "category": "Event Decorations",
-    "area": "West side",
+    "area": "Rosedale",
     "price": 1600,
     "description": "Six ivory polyester tablecloths and six sage runners for rectangular banquet tables. Return dry in the supplied laundry bag.",
     "image": "linens.webp",
     "sampleReview": {
       "stars": 5,
       "body": "The cloths were clean and evenly sized, and the sage runners matched the listing."
-    }
+    },
+    "keywords": "tablecloth tablecloths linens runners décor",
+    "stock": 2
   },
   {
     "id": 18,
     "title": "Brass lantern centerpiece set",
     "category": "Event Decorations",
-    "area": "North campus",
+    "area": "Seven Oaks",
     "price": 1800,
     "description": "Three glass-sided brass lanterns in assorted heights with flameless LED candles and protective transport sleeves.",
     "image": "lanterns.webp",
     "sampleReview": {
       "stars": 4,
       "body": "The lanterns arrived with clean glass. The battery candles gave a soft glow through dinner."
-    }
+    },
+    "keywords": "lanterns centerpieces candles decor decorations",
+    "stock": 2
   },
   {
     "id": 19,
     "title": "Outdoor café string light kit",
     "category": "Lighting and Party Equipment",
-    "area": "West side",
+    "area": "Seven Oaks",
     "price": 2200,
     "description": "Two 48-foot weather-resistant light strands with warm shatter-resistant bulbs, hanging clips, and spare bulbs. Requires an outdoor outlet.",
     "image": "string-lights.webp",
     "sampleReview": {
       "stars": 5,
       "body": "Every bulb worked, and the hanging clips made it easy to set up over the patio."
-    }
+    },
+    "keywords": "lights lighting bulbs patio café cafe string festoon",
+    "stock": 3
   },
   {
     "id": 20,
     "title": "Portable 1080p projector",
     "category": "Lighting and Party Equipment",
-    "area": "Downtown",
+    "area": "Downtown Bakersfield",
     "price": 3800,
     "description": "Compact HDMI projector with a remote, power cable, and HDMI cable. Best for a dim room or outdoor movie after sunset.",
     "image": "projector.webp",
     "sampleReview": {
       "stars": 4,
       "body": "The HDMI connection worked on the first try. The picture was sharp once the room was dark."
-    }
+    },
+    "keywords": "projector movie cinema video lighting"
   }
 ]

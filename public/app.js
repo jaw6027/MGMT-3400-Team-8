@@ -336,6 +336,7 @@ async function browse() {
     search();
   };
   $("#filters").elements.sort.onchange = search;
+  $("#filters").elements.max.oninput = search;
   $("#filters").onreset = () => {
     setTimeout(() => {
       if (searchForm.isConnected) search();

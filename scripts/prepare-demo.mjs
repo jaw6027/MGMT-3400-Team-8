@@ -119,7 +119,7 @@ try {
       available_until: day(30),
       delivery_enabled: true,
       delivery_fee: 8,
-      delivery_areas: "Campus area",
+      delivery_areas: "Bakersfield",
     },
     "PATCH",
   );

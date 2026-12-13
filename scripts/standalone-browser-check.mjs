@@ -34,7 +34,8 @@ function watch(page) {
   });
   page.on("request", (request) => requests.push(request.url()));
 }
-const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+const day = (offset) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+const tomorrow = day(1);
 
 try {
   context = await open();
@@ -92,6 +93,33 @@ try {
   await expect.poll(cardIds).toEqual([12, 13, 4, 14]);
   await page.getByRole("button", { name: "Reset" }).click();
   await expect(cards).toHaveCount(20);
+  const query = page.getByRole("textbox", { name: "Search equipment" });
+  const max = page.getByLabel("Max $ / day");
+  const area = page.getByLabel("Neighborhood");
+  const reset = () => page.getByRole("button", { name: "Reset" }).click();
+  await query.fill("chairs");
+  await max.fill("10");
+  await expect.poll(cardIds).toEqual([12]);
+  await max.fill("25");
+  await expect.poll(cardIds).toEqual([13, 12]);
+  await area.selectOption("Bakersfield");
+  await expect.poll(cardIds).toEqual([13]);
+  await reset();
+  await query.fill("lights");
+  await expect.poll(cardIds).toEqual([19]);
+  await query.fill("Event Decorations");
+  await expect.poll(cardIds).toEqual([18, 17, 16, 15]);
+  await reset();
+  await area.selectOption("Seven Oaks");
+  await sort.selectOption("price_asc");
+  await expect.poll(cardIds).toEqual([12, 18, 4, 19, 14]);
+  await reset();
+  await max.fill("25");
+  await expect.poll(cardIds).toEqual(list(newest).filter((id) => catalog[id - 1].price <= 2500));
+  await reset();
+  await expect(cards).toHaveCount(20);
+  await expect(page.getByRole("button", { name: /^Add .+ to cart$/ })).toHaveCount(20);
+  await expect(page.locator("#catalog-form input[type=date]")).toHaveCount(0);
   await expect(page.locator(".item-card .equipment-rating")).toHaveCount(20);
   for (const item of catalog) {
     await page.locator(`.item-card[href="#listing/${item.id}"]`).click();
@@ -130,6 +158,35 @@ try {
   await page.getByRole("button", { name: "Fee calculator" }).click();
   await expect(dialog.locator("#calculator-result")).toContainText("$70.00");
   await close();
+  // Prepare a cart with a single-instance tool and a set with multiple units.
+  await page.getByRole("button", { name: "Add Outdoor café string light kit to cart" }).click();
+  await page.getByRole("button", { name: "Add Padded outdoor folding chair to cart" }).click();
+  await page.getByRole("button", { name: "Add Electric pressure washer to cart" }).click();
+  await page.getByRole("button", { name: "Add Padded outdoor folding chair to cart" }).click();
+  await expect(page.locator("#cart-count")).toHaveText("3");
+  await page.getByRole("button", { name: /Cart 3/ }).click();
+  await dialog.getByRole("button", { name: "Proceed to checkout" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Choose valid pickup");
+  const light = dialog.getByRole("group", { name: "Outdoor café string light kit" });
+  await light.getByLabel("Pickup date").fill(day(4));
+  await light.getByLabel("Return date").fill(day(5));
+  const chair = dialog.getByRole("group", { name: "Padded outdoor folding chair" });
+  await chair.getByLabel("Quantity").selectOption("2");
+  await chair.getByLabel("Pickup date").fill(day(6));
+  await chair.getByLabel("Return date").fill(day(6));
+  const washer = dialog.getByRole("group", { name: "Electric pressure washer" });
+  await washer.getByLabel("Pickup date").fill(day(2));
+  await washer.getByLabel("Return date").fill(day(3));
+  await expect(washer.locator(".cart-price")).toContainText("overlap");
+  await expect(washer.getByLabel("Quantity")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Proceed to checkout" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("overlap");
+  await washer.getByRole("button", { name: "Remove item" }).click();
+  await expect(dialog.locator("#cart-total")).toHaveText("Combined rental total: $60.00");
+  await expect(page.locator("#cart-count")).toHaveText("3");
+  await close();
+  await page.reload();
+  await expect(page.locator("#cart-count")).toHaveText("3");
   await context.close();
   context = await open();
   page = context.pages()[0];
@@ -146,9 +203,31 @@ try {
   await page.getByRole("button", { name: "My demo rentals" }).click();
   await dialog.getByRole("button", { name: "Remove demo request" }).click();
   await expect(dialog.getByText("No demo requests yet.", { exact: false })).toBeVisible();
+  await close();
+  await page.getByRole("button", { name: /Cart 3/ }).click();
+  await expect(dialog.getByRole("group", { name: "Padded outdoor folding chair" }).getByLabel("Quantity")).toHaveValue("2");
+  await expect(dialog.getByRole("group", { name: "Outdoor café string light kit" }).getByLabel("Return date")).toHaveValue(day(5));
+  await expect(dialog.locator("#cart-total")).toHaveText("Combined rental total: $60.00");
+  await dialog.getByRole("button", { name: "Proceed to checkout" }).click();
+  await expect(dialog.getByText("2 days × $22.00 = $44.00 total", { exact: false })).toBeVisible();
+  await expect(dialog.getByText("$8.00 × 2 units or sets = $16.00 total", { exact: false })).toBeVisible();
+  await dialog.getByRole("button", { name: "Submit combined request" }).click();
+  await expect(dialog.getByRole("status")).toHaveText("Combined demo rental request submitted and saved.");
+  await expect(dialog.getByText("Request total $60.00 · Submitted")).toBeVisible();
+  await expect(dialog.locator(".request-items li")).toHaveCount(2);
+  await expect(page.locator("#cart-count")).toHaveText("0");
+  await page.reload();
+  await page.getByRole("button", { name: "My demo rentals" }).click();
+  await expect(dialog.getByText("Request total $60.00 · Submitted")).toBeVisible();
+  await expect(dialog.locator(".request-items li")).toHaveCount(2);
+  await expect(dialog.getByRole("button", { name: "Remove demo request" })).toHaveCount(1);
+  await close();
+  await page.getByRole("button", { name: /Cart 0/ }).click();
+  await expect(dialog.getByText(/Your cart is empty/)).toBeVisible();
+
   assert.deepEqual([...new Set(requests)], [origin]);
   assert.deepEqual(errors, []);
-  console.log("Standalone Chromium passed: 20 listings and images; combined filters and all sorts; validated, deduplicated requests; calculator, persistent requests and reviews, and mobile layout.");
+  console.log("Standalone Chromium passed: 20 listings and images; combined neighborhood, price, keyword and sort filters; validated requests and reviews; persistent cart, quantities, dates, totals, combined checkout, and mobile layout.");
 } finally {
   await context?.close();
   if (server.listening) await new Promise((done) => server.close(done));

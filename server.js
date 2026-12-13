@@ -448,8 +448,8 @@ export function createApp(
       fail("Invalid search.");
     let sql =
         listingSelect +
-        " WHERE l.archived=0 AND l.paused=0 AND (l.available_until='' OR l.available_until>=date('now')) AND (l.title LIKE ? OR l.description LIKE ?) AND l.area LIKE ?",
-      args = [`%${q}%`, `%${q}%`, `%${area}%`];
+        " WHERE l.archived=0 AND l.paused=0 AND (l.available_until='' OR l.available_until>=date('now')) AND (l.title LIKE ? OR l.description LIKE ? OR l.category LIKE ?) AND l.area LIKE ?",
+      args = [`%${q.trim()}%`, `%${q.trim()}%`, `%${q.trim()}%`, `%${area.trim()}%`];
     if (category) {
       sql += " AND l.category=?";
       args.push(category);

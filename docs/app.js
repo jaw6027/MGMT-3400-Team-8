@@ -1,9 +1,9 @@
 import { demoProtectionFee, rentalPricing } from "./pricing.js";
+import { readDemoState, writeDemoState, makeDemoRequest, rentalKey } from "./rental-state.js";
 const $ = (selector) => document.querySelector(selector);
 const fields = $("#catalog-form").elements;
 const dialog = $("#modal");
 const catalog = $("#results");
-const storageKey = "mgmt-3400-team-8-neighborrent-demo-rentals";
 const commissionBps = 1200;
 const dayMs = 86400000;
 const today = new Date().toISOString().slice(0, 10);
@@ -47,10 +47,6 @@ function unavailable(item, start, end) {
   return blocked && start <= dateIn(blocked[1]) && end >= dateIn(blocked[0]);
 }
 
-function rentalKey({ listingId, start, end }) {
-  return `${listingId}:${start}:${end}`;
-}
-
 function savedArray(key) {
   return JSON.parse(localStorage.getItem(key) ?? "[]");
 }
@@ -78,7 +74,7 @@ function ratingMarkup(reviews) {
 
 function listingCard(item, reviews) {
   const categoryIndex = categories.findIndex(([name]) => name === item.category);
-  return `<a class="item-card" href="#listing/${item.id}">
+  return `<article class="demo-card"><a class="item-card" href="#listing/${item.id}">
     <div class="item-art art-${categoryIndex}">
       <img class="equipment-photo" src="${listingImage(item)}" alt="" loading="lazy">
       <span class="art-label">${escape(item.category)}</span><span class="sample">SAMPLE LISTING</span>
@@ -87,27 +83,25 @@ function listingCard(item, reviews) {
       <div class="location">⌖ ${escape(item.area)}</div><h3>${escape(item.title)}</h3>${ratingMarkup(listingReviews(item, reviews))}
       <div class="card-bottom"><span><strong>${price(item.price)}</strong><small> / day</small></span><span class="round-arrow" aria-hidden="true">→</span></div>
     </div>
-  </a>`;
+  </a><button class="outline card-cart" type="button" data-add="${item.id}" aria-label="Add ${escape(item.title)} to cart">Add to cart</button></article>`;
 }
 
 function renderCatalog() {
-  const query = fields.q.value.trim().toLowerCase();
-  const area = fields.area.value.trim().toLowerCase();
-  const max = fields.max.value;
-  const start = fields.start.value;
-  const end = fields.end.value;
-  if ((start || end) && (!start || !end || start < today || end < start)) {
-    $("#search-error").textContent = "Choose a pickup date and a return date on or after pickup.";
+  const normalize = (value) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+  const terms = normalize(fields.q.value).match(/[a-z0-9]+/g) ?? [];
+  const cents = fields.max.value ? Math.floor(Number(fields.max.value) * 100 + 1e-7) : Infinity;
+  if (!fields.max.validity.valid) {
+    $("#search-error").textContent = "Enter a valid maximum price of $0 or more.";
     return;
   }
   $("#search-error").textContent = "";
-  const results = listings.filter((item) =>
-    (!selectedCategory || item.category === selectedCategory) &&
-    `${item.title} ${item.description}`.toLowerCase().includes(query) &&
-    item.area.toLowerCase().includes(area) &&
-    (!max || item.price <= Math.round(Number(max) * 100)) &&
-    (!start || !unavailable(item, start, end))
-  );
+  const results = listings.filter((item) => {
+    const searchable = normalize(`${item.title} ${item.description} ${item.category} ${item.keywords ?? ""}`);
+    return (!selectedCategory || item.category === selectedCategory) &&
+      terms.every((term) => searchable.includes(term)) &&
+      (!fields.area.value || item.area === fields.area.value) &&
+      item.price <= cents;
+  });
   const sort = fields.sort.value;
   results.sort((a, b) => {
     if (sort === "oldest") return a.id - b.id;
@@ -119,7 +113,7 @@ function renderCatalog() {
   const reviews = localReviews();
   catalog.innerHTML = results.length
     ? results.map((item) => listingCard(item, reviews)).join("")
-    : '<div class="empty"><h3>No equipment found.</h3><p>Try another search, category, or date range.</p></div>';
+    : '<div class="empty"><h3>No equipment found.</h3><p>Try another search, neighborhood, category, or maximum price.</p></div>';
 }
 
 function selectCategory(category) {
@@ -137,23 +131,99 @@ function openDialog(label, title, content) {
   if (!dialog.open) dialog.showModal();
 }
 
+const equipmentById = (id) => listings.find((item) => item.id === id);
+const storageHelp = "The request was not saved. Open the downloaded file directly in Chrome and allow browser storage, then try again.";
+
 function readRentals() {
-  const saved = savedArray(storageKey);
-  return saved.filter((rental) => listings.some((item) => item.id === rental.listingId));
+  return readDemoState().requests.flatMap((request) => request.items)
+    .filter((line) => equipmentById(line.listingId));
+}
+
+function rentalError(item, { start, end, quantity }) {
+  const days = daysBetween(start, end);
+  if (!item) return "This equipment is no longer in the sample catalog.";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) ||
+      !Number.isInteger(days) || days < 1 || start < today)
+    return "Choose valid pickup and return dates starting today or later.";
+  if (days > 30) return "Choose a rental of 30 days or fewer.";
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > (item.stock ?? 1))
+    return `Choose a quantity from 1 to ${item.stock ?? 1} for this listing.`;
+  if (unavailable(item, start, end)) return "These dates overlap a sample reservation.";
+  return "";
+}
+
+function quoteLine(line) {
+  const item = equipmentById(line.listingId);
+  const error = rentalError(item, line);
+  if (error) throw new Error(error);
+  return {
+    listingId: item.id,
+    start: line.start,
+    end: line.end,
+    quantity: line.quantity,
+    title: item.title,
+    dailyRate: item.price,
+    total: daysBetween(line.start, line.end) * item.price * line.quantity,
+  };
+}
+
+function linePrice(line) {
+  const days = daysBetween(line.start, line.end);
+  return `${days} ${days === 1 ? "day" : "days"} × ${price(line.dailyRate)}${line.quantity > 1 ? ` × ${line.quantity} units or sets` : ""} = ${price(line.total)} total`;
+}
+
+function refreshCartCount(state) {
+  try {
+    const { cart } = state ?? readDemoState();
+    $("#cart-count").textContent = cart.reduce((count, line) => count + line.quantity, 0);
+  } catch {
+    $("#cart-count").textContent = "—";
+  }
+}
+
+function storeCart(state, cart) {
+  const updated = { ...state, cart };
+  writeDemoState(updated);
+  refreshCartCount(updated);
+}
+
+function addToCart(item, dates = {}) {
+  const state = readDemoState();
+  if (state.cart.some((line) => line.listingId === item.id)) return false;
+  storeCart(state, [...state.cart, { listingId: item.id, quantity: 1, start: "", end: "", ...dates }]);
+  return true;
+}
+
+function submitRequest(state, quoted, clearCart) {
+  const request = makeDemoRequest(state, quoted);
+  const updated = { requests: [...state.requests, request], cart: clearCart ? [] : state.cart };
+  try {
+    writeDemoState(updated);
+  } catch {
+    throw new Error(storageHelp);
+  }
+  refreshCartCount(updated);
+  listingDialogHash = "";
+  if (location.hash.startsWith("#listing/")) location.hash = "equipment";
+  showRentals(clearCart ? "Combined demo rental request submitted and saved." : "Demo rental request submitted and saved.");
+  $("#modal-title").tabIndex = -1;
+  $("#modal-title").focus();
 }
 
 function showRentals(confirmation = "") {
   listingDialogHash = "";
   try {
-    const rentals = readRentals();
-    const rows = rentals.map((rental) => {
-      const item = listings.find((listing) => listing.id === rental.listingId);
-      return `<li class="availability-box">
-        <strong>${escape(item.title)}</strong><p>${escape(rental.start)} to ${escape(rental.end)} · ${price(rental.total)} · ${escape(rental.status ?? "Submitted")}</p>
-        <a class="text" href="#listing/${item.id}">View listing and review</a>
-        <button class="text" type="button" data-remove="${escape(rental.id)}">Remove demo request</button>
-      </li>`;
-    });
+    const { requests } = readDemoState();
+    const rows = [...requests].reverse().map((request) => `<li class="availability-box">
+      <strong>${request.items.length > 1 ? "Combined rental request" : escape(request.items[0].title ?? equipmentById(request.items[0].listingId)?.title ?? "Equipment")}</strong>
+      ${request.items.length > 1 ? `<p><strong>Request total ${price(request.total)} · ${escape(request.status)}</strong></p>` : ""}
+      <ul class="request-items">${request.items.map((line) => `<li>
+        ${request.items.length > 1 ? `<strong>${escape(line.title ?? equipmentById(line.listingId)?.title ?? "Equipment")}</strong>` : ""}
+        <p>${escape(line.start)} to ${escape(line.end)} · ${price(line.total)} · ${line.quantity > 1 ? `Qty ${line.quantity} · ` : ""}${escape(request.status)}</p>
+        ${equipmentById(line.listingId) ? `<a class="text" href="#listing/${line.listingId}">View listing and review</a>` : ""}
+      </li>`).join("")}</ul>
+      <button class="text" type="button" data-remove="${escape(request.id)}">Remove demo request</button>
+    </li>`);
     openDialog("ACADEMIC DEMO", "My demo rentals", `
       ${confirmation ? `<p class="demo-success" role="status">${escape(confirmation)}</p>` : ""}
       <p>These practice requests are saved in this browser. No equipment is reserved.</p>
@@ -162,8 +232,8 @@ function showRentals(confirmation = "") {
     for (const button of dialog.querySelectorAll("[data-remove]")) {
       button.addEventListener("click", () => {
         try {
-          const remaining = readRentals().filter((rental) => rental.id !== button.dataset.remove);
-          localStorage.setItem(storageKey, JSON.stringify(remaining));
+          const state = readDemoState();
+          writeDemoState({ ...state, requests: state.requests.filter((request) => request.id !== button.dataset.remove) });
           showRentals();
           (dialog.querySelector("[data-remove]") ?? dialog.querySelector(".close")).focus();
         } catch {
@@ -172,8 +242,139 @@ function showRentals(confirmation = "") {
       });
     }
   } catch {
-    openDialog("ACADEMIC DEMO", "My demo rentals", "<p>This browser couldn’t read your saved demo requests.</p>");
+    openDialog("ACADEMIC DEMO", "My demo rentals", "<p>This browser couldn’t read your saved demo requests. Open the downloaded file directly in Chrome with browser storage enabled.</p>");
   }
+}
+
+function showCart() {
+  listingDialogHash = "";
+  if (location.hash.startsWith("#listing/")) location.hash = "equipment";
+  let cart;
+  try {
+    ({ cart } = readDemoState());
+  } catch {
+    openDialog("ACADEMIC DEMO", "Rental cart", "<p>This browser couldn’t read your cart. Open the downloaded file directly in Chrome with browser storage enabled.</p>");
+    return;
+  }
+  openDialog("ACADEMIC DEMO", "Rental cart", cart.length ? `
+    <p>Choose dates separately for each listing. Both pickup and return days count.</p>
+    <form id="cart-form" novalidate>
+      ${cart.map((line) => {
+        const item = equipmentById(line.listingId);
+        const stock = item?.stock ?? 1;
+        return `<fieldset class="availability-box cart-line" data-cart-line="${line.listingId}">
+          <legend>${escape(item?.title ?? "Unavailable equipment")}</legend>
+          <p>${item ? `${price(item.price)} / day · ${escape(item.area)}` : ""}</p>
+          <div class="field-row">
+            <label>Pickup date<input name="start" type="date" min="${today}" value="${escape(line.start)}" required></label>
+            <label>Return date<input name="end" type="date" min="${escape(line.start || today)}" value="${escape(line.end)}" required></label>
+          </div>
+          ${stock > 1 ? `<label>Quantity<select name="quantity">${Array.from({ length: stock }, (_, index) => `<option value="${index + 1}" ${line.quantity === index + 1 ? "selected" : ""}>${index + 1}</option>`).join("")}</select></label>` : '<p class="fine">Quantity 1 · one unit or set available</p>'}
+          <p class="cart-price" aria-live="polite"></p>
+          <button class="text" type="button" data-remove-line>Remove item</button>
+        </fieldset>`;
+      }).join("")}
+      <p id="cart-total" aria-live="polite"></p>
+      <p class="form-error" role="alert"></p>
+      <button class="dark full" type="submit">Proceed to checkout</button>
+    </form>` : '<p class="empty">Your cart is empty. Browse equipment to add a listing.</p>');
+  const form = $("#cart-form");
+  if (!form) return;
+  const lines = [...form.querySelectorAll("[data-cart-line]")];
+  const formError = form.querySelector(".form-error");
+  const draftLine = (line) => ({
+    listingId: Number(line.dataset.cartLine),
+    start: line.querySelector('[name="start"]').value,
+    end: line.querySelector('[name="end"]').value,
+    quantity: Number(line.querySelector('[name="quantity"]')?.value ?? 1),
+  });
+  function updatePrices() {
+    let subtotal = 0;
+    let incomplete = false;
+    for (const line of lines) {
+      const draft = draftLine(line);
+      line.querySelector('[name="end"]').min = draft.start || today;
+      const output = line.querySelector(".cart-price");
+      try {
+        const quote = quoteLine(draft);
+        output.textContent = linePrice(quote);
+        subtotal += quote.total;
+      } catch (error) {
+        incomplete = true;
+        output.textContent = draft.start && draft.end ? error.message : "Choose dates to see the item total.";
+      }
+    }
+    $("#cart-total").textContent = incomplete ? `Subtotal for items with valid dates: ${price(subtotal)}` : `Combined rental total: ${price(subtotal)}`;
+  }
+  updatePrices();
+
+  form.addEventListener("input", (event) => {
+    const edited = draftLine(event.target.closest("[data-cart-line]"));
+    updatePrices();
+    try {
+      const state = readDemoState();
+      if (!state.cart.some((line) => line.listingId === edited.listingId)) {
+        formError.textContent = "This cart changed in another tab. Reopen the cart before checking out.";
+        return;
+      }
+      storeCart(state, state.cart.map((line) => line.listingId === edited.listingId ? edited : line));
+      formError.textContent = "";
+    } catch {
+      formError.textContent = "This browser couldn’t save the cart changes.";
+    }
+  });
+  for (const line of lines) {
+    line.querySelector("[data-remove-line]").onclick = () => {
+      try {
+        const state = readDemoState();
+        storeCart(state, state.cart.filter((item) => item.listingId !== Number(line.dataset.cartLine)));
+        showCart();
+        (dialog.querySelector("[data-remove-line]") ?? dialog.querySelector(".close")).focus();
+      } catch {
+        formError.textContent = "This browser couldn’t remove the item.";
+      }
+    };
+  }
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    try {
+      const current = readDemoState().cart;
+      const draft = lines.map(draftLine);
+      const quoted = draft.map(quoteLine);
+      if (current.length !== draft.length || current.some((line, index) =>
+        rentalKey(line) !== rentalKey(draft[index]) || line.quantity !== draft[index].quantity)) {
+        formError.textContent = "The cart changed or an edit wasn’t saved. Reopen the cart and check your selections.";
+        return;
+      }
+      showCheckout(quoted);
+    } catch (error) {
+      formError.textContent = error.message;
+    }
+  });
+}
+
+function showCheckout(quoted) {
+  const total = quoted.reduce((sum, line) => sum + line.total, 0);
+  openDialog("ACADEMIC DEMO", "Review rental request", `
+    <ul class="demo-rental-list">${quoted.map((line) => `<li class="availability-box"><strong>${escape(line.title)}</strong>
+      <p>${escape(line.start)} to ${escape(line.end)} · ${linePrice(line)}</p></li>`).join("")}</ul>
+    <p><strong>Combined rental total: ${price(total)}</strong></p>
+    <p>This submits one practice request. No charge or reservation is made.</p>
+    <p class="form-error" role="alert"></p>
+    <div class="demo-actions"><button class="outline" type="button" id="back-to-cart">Back to cart</button>
+    <button class="dark" type="button" id="submit-cart">Submit combined request</button></div>`);
+  $("#back-to-cart").onclick = showCart;
+  $("#submit-cart").onclick = () => {
+    try {
+      const state = readDemoState();
+      const updated = state.cart.map(quoteLine);
+      if (JSON.stringify(updated) !== JSON.stringify(quoted))
+        throw new Error("Your cart changed. Go back to the cart to review it before submitting.");
+      submitRequest(state, updated, true);
+    } catch (error) {
+      dialog.querySelector(".form-error").textContent = error.message;
+    }
+  };
 }
 
 function showListing(item) {
@@ -187,14 +388,14 @@ function showListing(item) {
     <div class="detail-price"><strong>${price(item.price)}</strong> / day</div>
     <section class="availability-box"><h3>Availability</h3><p>${blocked}</p></section>
     <label>${bundle ? "Listing address in this file" : "Shareable demo link"}<input id="listing-url" type="url" readonly></label>
-    <form id="booking-form">
+    <form id="booking-form" novalidate>
       <div class="field-row">
         <label>Pickup date<input name="start" type="date" min="${today}" required></label>
         <label>Return date<input name="end" type="date" min="${today}" required></label>
       </div>
       <p id="estimate" aria-live="polite">Choose dates for a rental estimate.</p>
       <p class="form-error" role="alert"></p>
-      <button class="dark full" type="submit">Save demo request</button>
+      <div class="demo-actions"><button class="dark" type="submit">Save demo request</button><button class="outline" type="button" id="add-listing">Add to cart</button></div>
       <small class="fine">Practice only. Requests stay in this browser. Pickup and return days both count, up to 30 days.</small>
     </form>
     <section class="equipment-reviews" id="equipment-reviews" aria-labelledby="reviews-title"></section>`);
@@ -205,13 +406,7 @@ function showListing(item) {
   const { start, end } = form.elements;
   const estimate = $("#estimate");
   const formError = form.querySelector(".form-error");
-  function rentalError() {
-    const days = daysBetween(start.value, end.value);
-    if (!Number.isInteger(days) || days < 1 || start.value < today) return "Choose valid pickup and return dates.";
-    if (days > 30) return "Choose a rental of 30 days or fewer.";
-    if (unavailable(item, start.value, end.value)) return "These dates overlap a sample reservation.";
-    return "";
-  }
+  const draft = () => ({ listingId: item.id, start: start.value, end: end.value, quantity: 1 });
 
   form.addEventListener("input", () => {
     formError.textContent = "";
@@ -220,37 +415,39 @@ function showListing(item) {
       estimate.textContent = "Choose dates for a rental estimate.";
       return;
     }
-    const days = daysBetween(start.value, end.value);
-    estimate.textContent = rentalError() || `${days} ${days === 1 ? "day" : "days"} × ${price(item.price)} = ${price(days * item.price)} total`;
+    try {
+      estimate.textContent = linePrice(quoteLine(draft()));
+    } catch (error) {
+      estimate.textContent = error.message;
+    }
   });
+
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    formError.textContent = rentalError();
+    formError.textContent = rentalError(item, draft());
     if (formError.textContent) return;
-    const rental = {
-      listingId: item.id,
-      start: start.value,
-      end: end.value,
-      total: daysBetween(start.value, end.value) * item.price,
-      status: "Submitted",
-    };
-    rental.id = rentalKey(rental);
+    let state;
     try {
-      const rentals = readRentals();
-      if (rentals.some((existing) => rentalKey(existing) === rental.id)) {
-        formError.textContent = "You already submitted a demo request for this equipment on these dates.";
-        return;
-      }
-      localStorage.setItem(storageKey, JSON.stringify([...rentals, rental]));
+      state = readDemoState();
     } catch {
-      formError.textContent = "This browser couldn’t save the demo request.";
+      formError.textContent = storageHelp;
       return;
     }
-    showRentals("Demo rental request submitted and saved.");
-    location.hash = "equipment";
-    $("#modal-title").tabIndex = -1;
-    $("#modal-title").focus();
+    try {
+      submitRequest(state, [quoteLine(draft())], false);
+    } catch (error) {
+      formError.textContent = error.message;
+    }
   });
+
+  $("#add-listing").onclick = () => {
+    try {
+      addToCart(item, { start: start.value, end: end.value });
+      showCart();
+    } catch {
+      formError.textContent = "This browser couldn’t save the cart. Open the downloaded file directly in Chrome with browser storage enabled.";
+    }
+  };
 }
 
 function renderReviews(item, confirmation = "") {
@@ -368,6 +565,20 @@ function finishClose() {
 
 $("#calculator-button").addEventListener("click", showCalculator);
 $("#rentals-button").addEventListener("click", () => showRentals());
+$("#cart-button").addEventListener("click", showCart);
+window.addEventListener("storage", () => refreshCartCount());
+catalog.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-add]");
+  if (!button) return;
+  const item = equipmentById(Number(button.dataset.add));
+  if (!item) return;
+  try {
+    $("#catalog-feedback").textContent = addToCart(item)
+      ? `${item.title} added to the cart.` : `${item.title} is already in the cart.`;
+  } catch {
+    $("#catalog-feedback").textContent = "This browser couldn’t save the cart. Open the downloaded file directly in Chrome with browser storage enabled.";
+  }
+});
 dialog.querySelector(".close").addEventListener("click", () => dialog.close());
 dialog.addEventListener("close", finishClose);
 
@@ -385,11 +596,15 @@ async function initialize() {
       `<button type="button" class="chip" data-category="${escape(category)}">${icon ? `${icon} ` : ""}${escape(category || "All equipment")}</button>`
     ).join("");
     projects.forEach(([name], index) => fields.project.add(new Option(name, index)));
+    for (const area of [...new Set(listings.map((item) => item.area))].sort()) {
+      fields.area.add(new Option(area, area));
+    }
     fields.sort.addEventListener("change", renderCatalog);
+    fields.area.addEventListener("change", renderCatalog);
+    fields.max.addEventListener("input", renderCatalog);
+    fields.q.addEventListener("input", renderCatalog);
+    refreshCartCount();
     selectCategory("");
-    fields.start.min = today;
-    fields.end.min = today;
-    fields.start.addEventListener("input", () => { fields.end.min = fields.start.value || today; });
     fields.project.addEventListener("change", () => {
       const project = fields.project.value === "" ? null : projects[Number(fields.project.value)];
       selectCategory(project?.[1] ?? "");
@@ -413,7 +628,6 @@ async function initialize() {
     });
     $("#catalog-form").addEventListener("reset", () => {
       setTimeout(() => {
-        fields.end.min = today;
         $("#project-tip").textContent = "Choose a project to narrow the catalog.";
         selectCategory("");
         renderCatalog();

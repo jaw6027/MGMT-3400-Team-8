@@ -27,7 +27,7 @@ To reset, stop the server with **Ctrl+C** and run `npm run demo` again. It creat
 
 ### Standalone browser demo
 
-Run `node scripts/build-standalone-demo.mjs /path/to/NeighborRent-Interactive-Demo.html` from the checkout, then open the generated file in Chrome. The file contains the 20-item catalog, image assets, filters, sorting, calculator, simulated requests, and practice reviews. Browser storage keeps changes in the current Chrome profile and file location. The full rehearsal remains available for owner and staff workflows.
+Run `node scripts/build-standalone-demo.mjs /path/to/NeighborRent-Interactive-Demo.html` from the checkout, then open the generated file in Chrome. The file contains the 20-item catalog, image assets, Bakersfield neighborhood filters, sorting, calculator, a multi-item rental cart, and practice reviews. Submit from a listing or check out the cart as one simulated request. Open the downloaded file directly in Chrome with browser storage enabled. Cart contents, requests, and practice reviews stay in the current Chrome profile and file location. The full rehearsal remains available for owner and staff workflows.
 
 ## Technology and standard local startup
 

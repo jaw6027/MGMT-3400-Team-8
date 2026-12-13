@@ -90,14 +90,14 @@ try {
   await modal(owner).getByLabel("Flat delivery fee ($)").fill("8");
   await modal(owner)
     .getByLabel("Delivery neighborhoods or ZIP codes")
-    .fill("Campus area, North");
+    .fill("Bakersfield, North");
   await button(owner, "Save changes →").click();
   await expect(
     owner.getByRole("heading", { name: "Your listings" }),
   ).toBeVisible();
   const comparable = await api(owner, "/api/listings", {
     title: "Second drill",
-    area: "Campus area",
+    area: "Bakersfield",
     category: "Tools and Equipment",
     price: 16,
     description: "Includes screwdriver bits.",
@@ -120,7 +120,7 @@ try {
   await modal(renter).getByLabel("Fulfillment").selectOption("delivery");
   await modal(renter)
     .getByLabel("Delivery neighborhood or ZIP")
-    .selectOption("Campus area");
+    .selectOption("Bakersfield");
   await modal(renter)
     .getByLabel(/Demo protection option/)
     .check();
@@ -180,7 +180,7 @@ try {
   await expect(price).toContainText("Delivery charges$8.00");
   await expect(price).toContainText("Protection charges$3.00");
   await expect(modal(renter).locator("#rental-coordination")).toContainText(
-    "Owner delivery · Campus area",
+    "Owner delivery · Bakersfield",
   );
   const booked = (await api(renter, "/api/dashboard")).bookings.find(
     (item) => item.message === "Delivery and protection check",
