@@ -248,7 +248,8 @@ export function createApp(
       const photo = item.image.endsWith(".webp")
         ? "data:image/webp;base64," + readFileSync(new URL("./docs/images/" + item.image, import.meta.url)).toString("base64")
         : "";
-      add.run(item.title, item.category, item.area, item.price, item.description, photo);
+      const area = item.area.includes(item.city) ? item.area : `${item.area}, ${item.city}`;
+      add.run(item.title, item.category, area, item.price, item.description, photo);
     }
   }
   const demoAvailable = seedDemo && countDemoAccounts() === demoEmails.length;

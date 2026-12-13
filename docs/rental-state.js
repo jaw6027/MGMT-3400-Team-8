@@ -31,16 +31,20 @@ export function writeDemoState(state) {
     throw new Error("The browser could not confirm the save.");
 }
 
-export function makeDemoRequest(state, items) {
+export function makeDemoRequest(state, items, { pricing, paymentMethod = null } = {}) {
   const keys = items.map(rentalKey);
   if (keys.some((key) => state.requests.some((request) =>
     requestLines(request).some((item) => rentalKey(item) === key)))) {
     throw new Error("You already submitted a demo request for this equipment on these dates.");
   }
+  const number = state.nextOrderNumber ?? 1;
   return {
     id: keys.sort().join("|"),
+    orderNumber: `NR-DEMO-${String(number).padStart(4, "0")}`,
     items,
-    total: items.reduce((total, item) => total + item.total, 0),
+    total: pricing?.estimatedTotal ?? items.reduce((total, item) => total + item.total, 0),
+    pricing: pricing ?? null,
+    paymentMethod,
     status: "Submitted",
   };
 }

@@ -47,3 +47,25 @@ test("standalone storage keeps legacy requests and commits cart checkout in one 
   assert.deepEqual(readDemoState(), checkedOut);
   assert.throws(() => makeDemoRequest(readDemoState(), [c]), /already submitted/);
 });
+
+test("checkout uses the same itemized demo rates for equipment, fees, tax, deposit and late estimates", async () => {
+  const { checkoutPricing } = await import("../docs/pricing.js");
+  const quote = checkoutPricing([
+    { dailyRate: 2200, quantity: 1, days: 2 },
+    { dailyRate: 800, quantity: 2, days: 1 },
+    { dailyRate: 3800, quantity: 1, days: 1 },
+  ]);
+  assert.deepEqual(quote, {
+    equipment: 9800, service: 490, delivery: 0, protection: 0, tax: 849,
+    deposit: 2500, lateDays: 1, lateFee: 11400, serviceBps: 500, taxBps: 825,
+    lateRateBps: 15000, estimatedTotal: 13639, ownerCommission: 1176,
+    ownerProceeds: 8624,
+  });
+  const request = makeDemoRequest({ requests: [], nextOrderNumber: 17 }, [
+    { listingId: 1, start: "2030-01-01", end: "2030-01-02", total: 9800 },
+  ], { pricing: quote, paymentMethod: "apple" });
+  assert.equal(request.orderNumber, "NR-DEMO-0017");
+  assert.equal(request.total, quote.estimatedTotal);
+  assert.equal(request.paymentMethod, "apple");
+  assert.equal(request.pricing.lateFee, 11400);
+});

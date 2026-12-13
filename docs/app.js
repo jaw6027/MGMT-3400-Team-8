@@ -1,16 +1,23 @@
-import { demoProtectionFee, rentalPricing } from "./pricing.js";
+import { demoProtectionFee, demoCheckoutPolicy, checkoutPricing } from "./pricing.js";
 import { readDemoState, writeDemoState, makeDemoRequest, rentalKey } from "./rental-state.js";
 const $ = (selector) => document.querySelector(selector);
 const fields = $("#catalog-form").elements;
 const dialog = $("#modal");
 const catalog = $("#results");
-const commissionBps = 1200;
+const checkoutPage = $("#checkout-page");
+const paymentMethods = {
+  card: "Credit or debit card",
+  apple: "Apple Pay",
+  google: "Google Pay",
+  paypal: "PayPal",
+};
 const dayMs = 86400000;
 const today = new Date().toISOString().slice(0, 10);
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const price = (cents) => money.format(cents / 100);
 const daysBetween = (start, end) => (Date.parse(end) - Date.parse(start)) / dayMs + 1;
 const dateIn = (days) => new Date(Date.parse(today) + days * dayMs).toISOString().slice(0, 10);
+const locationLabel = ({ city, area }) => area.includes(city) ? area : `${area}, ${city}`;
 const escape = (value) => String(value).replace(/[&<>"']/g, (character) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[character]);
@@ -80,7 +87,7 @@ function listingCard(item, reviews) {
       <span class="art-label">${escape(item.category)}</span><span class="sample">SAMPLE LISTING</span>
     </div>
     <div class="item-info">
-      <div class="location">⌖ ${escape(item.area)}</div><h3>${escape(item.title)}</h3>${ratingMarkup(listingReviews(item, reviews))}
+      <div class="location">⌖ ${escape(locationLabel(item))}</div><h3>${escape(item.title)}</h3>${ratingMarkup(listingReviews(item, reviews))}
       <div class="card-bottom"><span><strong>${price(item.price)}</strong><small> / day</small></span><span class="round-arrow" aria-hidden="true">→</span></div>
     </div>
   </a><button class="outline card-cart" type="button" data-add="${item.id}" aria-label="Add ${escape(item.title)} to cart">Add to cart</button></article>`;
@@ -96,9 +103,10 @@ function renderCatalog() {
   }
   $("#search-error").textContent = "";
   const results = listings.filter((item) => {
-    const searchable = normalize(`${item.title} ${item.description} ${item.category} ${item.keywords ?? ""}`);
+    const searchable = normalize(`${item.title} ${item.description} ${item.category} ${item.city} ${item.area} ${item.keywords ?? ""}`);
     return (!selectedCategory || item.category === selectedCategory) &&
       terms.every((term) => searchable.includes(term)) &&
+      (!fields.city.value || item.city === fields.city.value) &&
       (!fields.area.value || item.area === fields.area.value) &&
       item.price <= cents;
   });
@@ -156,6 +164,7 @@ function quoteLine(line) {
   const item = equipmentById(line.listingId);
   const error = rentalError(item, line);
   if (error) throw new Error(error);
+  const days = daysBetween(line.start, line.end);
   return {
     listingId: item.id,
     start: line.start,
@@ -163,13 +172,38 @@ function quoteLine(line) {
     quantity: line.quantity,
     title: item.title,
     dailyRate: item.price,
-    total: daysBetween(line.start, line.end) * item.price * line.quantity,
+    days,
+    total: days * item.price * line.quantity,
   };
 }
 
 function linePrice(line) {
-  const days = daysBetween(line.start, line.end);
+  const { days } = line;
   return `${days} ${days === 1 ? "day" : "days"} × ${price(line.dailyRate)}${line.quantity > 1 ? ` × ${line.quantity} units or sets` : ""} = ${price(line.total)} total`;
+}
+
+function priceBreakdown(quote) {
+  const rate = (bps) => bps / 100 + "%";
+  const rows = [
+    ["Equipment subtotal", quote.equipment],
+    [`Demo service fee (${rate(quote.serviceBps)})`, quote.service],
+    quote.delivery ? ["Delivery", quote.delivery] : null,
+    quote.protection ? ["Demo protection (no coverage)", quote.protection] : null,
+    [`Demo sales tax (${rate(quote.taxBps)})`, quote.tax],
+    ["Refundable security deposit", quote.deposit],
+    ["Estimated total", quote.estimatedTotal],
+  ].filter(Boolean);
+  return `<dl class="price-breakdown">${rows.map(([label, amount]) =>
+    `<div><dt>${label}</dt><dd>${price(amount)}</dd></div>`).join("")}</dl>
+    <p class="fine">Demo tax applies to rental charges and fees. The deposit is excluded from tax and is refundable after return.
+      The owner’s commission is already included in the equipment price.</p>
+    <p class="fine"><strong>Potential late fee:</strong> ${price(quote.lateFee)} for ${quote.lateDays} late ${quote.lateDays === 1 ? "day" : "days"} for all listed units (${rate(quote.lateRateBps)} of the daily rate per late day). Excluded from the estimate.</p>`;
+}
+
+function leaveCheckout() {
+  checkoutPage.hidden = true;
+  $("#main").hidden = false;
+  if (location.hash === "#checkout") location.hash = "equipment";
 }
 
 function refreshCartCount(state) {
@@ -194,9 +228,15 @@ function addToCart(item, dates = {}) {
   return true;
 }
 
-function submitRequest(state, quoted, clearCart) {
-  const request = makeDemoRequest(state, quoted);
-  const updated = { requests: [...state.requests, request], cart: clearCart ? [] : state.cart };
+function submitRequest(state, quoted, paymentMethod = null) {
+  const pricing = checkoutPricing(quoted);
+  const request = makeDemoRequest(state, quoted, { pricing, paymentMethod });
+  const updated = {
+    ...state,
+    requests: [...state.requests, request],
+    cart: paymentMethod ? [] : state.cart,
+    nextOrderNumber: (state.nextOrderNumber ?? 1) + 1,
+  };
   try {
     writeDemoState(updated);
   } catch {
@@ -205,27 +245,33 @@ function submitRequest(state, quoted, clearCart) {
   refreshCartCount(updated);
   listingDialogHash = "";
   if (location.hash.startsWith("#listing/")) location.hash = "equipment";
-  showRentals(clearCart ? "Combined demo rental request submitted and saved." : "Demo rental request submitted and saved.");
+  leaveCheckout();
+  showRentals(request);
   $("#modal-title").tabIndex = -1;
   $("#modal-title").focus();
 }
 
-function showRentals(confirmation = "") {
+function showRentals(confirmed = null) {
   listingDialogHash = "";
   try {
     const { requests } = readDemoState();
     const rows = [...requests].reverse().map((request) => `<li class="availability-box">
       <strong>${request.items.length > 1 ? "Combined rental request" : escape(request.items[0].title ?? equipmentById(request.items[0].listingId)?.title ?? "Equipment")}</strong>
+      ${request.orderNumber ? `<p class="demo-order-number">Order ${escape(request.orderNumber)} · ${escape(request.status)}</p>` : ""}
       ${request.items.length > 1 ? `<p><strong>Request total ${price(request.total)} · ${escape(request.status)}</strong></p>` : ""}
       <ul class="request-items">${request.items.map((line) => `<li>
         ${request.items.length > 1 ? `<strong>${escape(line.title ?? equipmentById(line.listingId)?.title ?? "Equipment")}</strong>` : ""}
         <p>${escape(line.start)} to ${escape(line.end)} · ${price(line.total)} · ${line.quantity > 1 ? `Qty ${line.quantity} · ` : ""}${escape(request.status)}</p>
+        ${line.days ? `<p class="fine">${linePrice(line)}</p>` : ""}
         ${equipmentById(line.listingId) ? `<a class="text" href="#listing/${line.listingId}">View listing and review</a>` : ""}
       </li>`).join("")}</ul>
+      ${request.pricing ? `<details ${confirmed?.id === request.id ? "open" : ""}><summary>Payment and price breakdown</summary>
+        <p>${request.paymentMethod ? `Simulated payment method: <strong>${escape(paymentMethods[request.paymentMethod])}</strong>. No charge was made.` : "Submitted without a demo payment method. No charge was made."}</p>
+        ${priceBreakdown(request.pricing)}</details>` : ""}
       <button class="text" type="button" data-remove="${escape(request.id)}">Remove demo request</button>
     </li>`);
     openDialog("ACADEMIC DEMO", "My demo rentals", `
-      ${confirmation ? `<p class="demo-success" role="status">${escape(confirmation)}</p>` : ""}
+      ${confirmed ? `<p class="demo-success" role="status">Rental request saved. Order ${escape(confirmed.orderNumber)}.</p>` : ""}
       <p>These practice requests are saved in this browser. No equipment is reserved.</p>
       ${rows.length ? `<ul class="demo-rental-list">${rows.join("")}</ul>` : '<p class="empty">No demo requests yet. Open a listing to try one.</p>'}
       <p class="form-error demo-storage-error" role="alert"></p>`);
@@ -247,6 +293,7 @@ function showRentals(confirmation = "") {
 }
 
 function showCart() {
+  leaveCheckout();
   listingDialogHash = "";
   if (location.hash.startsWith("#listing/")) location.hash = "equipment";
   let cart;
@@ -264,7 +311,7 @@ function showCart() {
         const stock = item?.stock ?? 1;
         return `<fieldset class="availability-box cart-line" data-cart-line="${line.listingId}">
           <legend>${escape(item?.title ?? "Unavailable equipment")}</legend>
-          <p>${item ? `${price(item.price)} / day · ${escape(item.area)}` : ""}</p>
+          <p>${item ? `${price(item.price)} / day · ${escape(locationLabel(item))}` : ""}</p>
           <div class="field-row">
             <label>Pickup date<input name="start" type="date" min="${today}" value="${escape(line.start)}" required></label>
             <label>Return date<input name="end" type="date" min="${escape(line.start || today)}" value="${escape(line.end)}" required></label>
@@ -308,19 +355,23 @@ function showCart() {
   }
   updatePrices();
 
-  form.addEventListener("input", (event) => {
-    const edited = draftLine(event.target.closest("[data-cart-line]"));
+  const sameCart = (a, b) => a.length === b.length &&
+    a.every((line, index) => rentalKey(line) === rentalKey(b[index]) && line.quantity === b[index].quantity);
+  let lastSaved = cart;
+  function saveDraft(draft) {
+    const state = readDemoState();
+    if (!sameCart(state.cart, lastSaved))
+      throw new Error("This cart changed in another tab. Reopen the cart before checking out.");
+    storeCart(state, draft);
+    lastSaved = draft;
+  }
+  form.addEventListener("input", () => {
     updatePrices();
     try {
-      const state = readDemoState();
-      if (!state.cart.some((line) => line.listingId === edited.listingId)) {
-        formError.textContent = "This cart changed in another tab. Reopen the cart before checking out.";
-        return;
-      }
-      storeCart(state, state.cart.map((line) => line.listingId === edited.listingId ? edited : line));
+      saveDraft(lines.map(draftLine));
       formError.textContent = "";
-    } catch {
-      formError.textContent = "This browser couldn’t save the cart changes.";
+    } catch (error) {
+      formError.textContent = error.message;
     }
   });
   for (const line of lines) {
@@ -338,41 +389,66 @@ function showCart() {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     try {
-      const current = readDemoState().cart;
       const draft = lines.map(draftLine);
-      const quoted = draft.map(quoteLine);
-      if (current.length !== draft.length || current.some((line, index) =>
-        rentalKey(line) !== rentalKey(draft[index]) || line.quantity !== draft[index].quantity)) {
-        formError.textContent = "The cart changed or an edit wasn’t saved. Reopen the cart and check your selections.";
-        return;
-      }
-      showCheckout(quoted);
+      draft.forEach(quoteLine);
+      saveDraft(draft);
+      dialog.close();
+      location.hash = "checkout";
     } catch (error) {
       formError.textContent = error.message;
     }
   });
 }
 
-function showCheckout(quoted) {
-  const total = quoted.reduce((sum, line) => sum + line.total, 0);
-  openDialog("ACADEMIC DEMO", "Review rental request", `
-    <ul class="demo-rental-list">${quoted.map((line) => `<li class="availability-box"><strong>${escape(line.title)}</strong>
-      <p>${escape(line.start)} to ${escape(line.end)} · ${linePrice(line)}</p></li>`).join("")}</ul>
-    <p><strong>Combined rental total: ${price(total)}</strong></p>
-    <p>This submits one practice request. No charge or reservation is made.</p>
-    <p class="form-error" role="alert"></p>
-    <div class="demo-actions"><button class="outline" type="button" id="back-to-cart">Back to cart</button>
-    <button class="dark" type="button" id="submit-cart">Submit combined request</button></div>`);
+function showCheckout() {
+  let quoted;
+  try {
+    quoted = readDemoState().cart.map(quoteLine);
+    if (!quoted.length) throw new Error("Add equipment before checking out.");
+  } catch (error) {
+    showCart();
+    const feedback = dialog.querySelector(".form-error");
+    if (feedback) feedback.textContent = error.message;
+    return;
+  }
+  $("#main").hidden = true;
+  checkoutPage.hidden = false;
+  checkoutPage.innerHTML = `
+    <p class="eyebrow">Academic demo</p>
+    <h1 id="checkout-title" tabindex="-1">Review rental request</h1>
+    <button class="text" type="button" id="back-to-cart">← Back to cart</button>
+    <form id="checkout-form" class="checkout-grid">
+      <section aria-labelledby="checkout-items"><h2 id="checkout-items">Rental items</h2>
+        <ul class="demo-rental-list">${quoted.map((line) => `<li class="availability-box checkout-line">
+          <strong>${escape(line.title)}</strong><p>${escape(line.start)} to ${escape(line.end)}</p>
+          <p>Qty ${line.quantity} · ${linePrice(line)}</p></li>`).join("")}</ul>
+        <fieldset class="availability-box demo-payments"><legend>Simulated payment method</legend>
+          <p>No payment will be made. Choose a method to demonstrate the checkout flow.</p>
+          ${Object.entries(paymentMethods).map(([value, label]) => `<label><input type="radio" name="payment" value="${value}" required> ${label}</label>`).join("")}
+        </fieldset>
+      </section>
+      <section class="availability-box checkout-summary" aria-labelledby="checkout-summary-title">
+        <h2 id="checkout-summary-title">Price summary</h2>
+        ${priceBreakdown(checkoutPricing(quoted))}
+        <p class="form-error" role="alert"></p>
+        <button class="dark full" type="submit">Place rental request</button>
+      </section>
+    </form>`;
+  $("#checkout-title").focus();
   $("#back-to-cart").onclick = showCart;
-  $("#submit-cart").onclick = () => {
+  $("#checkout-form").onsubmit = (event) => {
+    event.preventDefault();
+    const error = checkoutPage.querySelector(".form-error");
     try {
+      const method = new FormData(event.currentTarget).get("payment");
+      if (!Object.hasOwn(paymentMethods, method)) throw new Error("Choose a demo payment method.");
       const state = readDemoState();
       const updated = state.cart.map(quoteLine);
       if (JSON.stringify(updated) !== JSON.stringify(quoted))
         throw new Error("Your cart changed. Go back to the cart to review it before submitting.");
-      submitRequest(state, updated, true);
-    } catch (error) {
-      dialog.querySelector(".form-error").textContent = error.message;
+      submitRequest(state, updated, method);
+    } catch (failure) {
+      error.textContent = failure.message;
     }
   };
 }
@@ -383,7 +459,7 @@ function showListing(item) {
     : "Available by request. No sample reservations block upcoming dates.";
   openDialog(item.category, item.title, `
     <div class="detail-art"><img class="equipment-photo" src="${listingImage(item)}" alt="${escape(item.title)}"></div>
-    <p>⌖ ${escape(item.area)} · Sample equipment</p>
+    <p>⌖ ${escape(locationLabel(item))} · Sample equipment</p>
     <p class="description">${escape(item.description)}</p>
     <div class="detail-price"><strong>${price(item.price)}</strong> / day</div>
     <section class="availability-box"><h3>Availability</h3><p>${blocked}</p></section>
@@ -416,7 +492,9 @@ function showListing(item) {
       return;
     }
     try {
-      estimate.textContent = linePrice(quoteLine(draft()));
+      const line = quoteLine(draft());
+      const { estimatedTotal } = checkoutPricing([line]);
+      estimate.textContent = `${linePrice(line)} in equipment · ${price(estimatedTotal)} estimated with fees, tax, and any refundable deposit.`;
     } catch (error) {
       estimate.textContent = error.message;
     }
@@ -434,7 +512,7 @@ function showListing(item) {
       return;
     }
     try {
-      submitRequest(state, [quoteLine(draft())], false);
+      submitRequest(state, [quoteLine(draft())]);
     } catch (error) {
       formError.textContent = error.message;
     }
@@ -509,32 +587,44 @@ function showCalculator() {
   openDialog("PRICING DEMO", "Fee calculator", `
     <form id="calculator-form">
       <div class="field-row">
-        <label>Daily equipment price ($)<input name="price" type="number" min="0" max="100000" step="0.01" value="35" required></label>
-        <label>Rental days<input name="days" type="number" min="1" max="30" value="2" required></label>
+        <label>Daily price per unit ($)<input name="price" type="number" min="0" max="100000" step="0.01" value="35" required></label>
+        <label>Quantity<input name="quantity" type="number" min="1" max="100" step="1" value="1" required></label>
+      </div>
+      <div class="field-row">
+        <label>Pickup date<input name="start" type="date" min="${today}" value="${today}" required></label>
+        <label>Return date<input name="end" type="date" min="${today}" value="${dateIn(1)}" required></label>
       </div>
       <div class="field-row">
         <label>Delivery fee ($)<input name="delivery" type="number" min="0" max="100000" step="0.01" value="0" required></label>
         <label>Demo protection<select name="protection"><option value="0">None</option><option value="${demoProtectionFee}">$3 demo fee</option></select></label>
       </div>
-      <p class="fine">The 12% commission comes from the equipment price. Delivery goes to the owner. The demo protection fee provides no coverage.</p>
-      <output id="calculator-result" class="availability-box" aria-live="polite"></output>
+      <label>Late days to estimate<input name="lateDays" type="number" min="0" max="30" step="1" value="1" required></label>
+      <p class="fine">Pickup and return both count. A refundable ${price(demoCheckoutPolicy.depositPerUnit)} deposit applies per unit priced at ${price(demoCheckoutPolicy.depositThreshold)}/day or more.</p>
+      <section id="calculator-result" class="availability-box" aria-label="Calculated estimate" aria-live="polite"></section>
     </form>`);
   const form = $("#calculator-form");
   const values = form.elements;
   function updateQuote() {
-    if (!form.checkValidity()) {
-      $("#calculator-result").textContent = "Enter valid amounts and a rental length from 1 to 30 days.";
+    values.end.min = values.start.value || today;
+    const days = daysBetween(values.start.value, values.end.value);
+    const result = $("#calculator-result");
+    if (!form.checkValidity() || !Number.isInteger(days) || days < 1 || days > 30) {
+      result.textContent = "Enter valid amounts and rental dates for a 1–30 day estimate.";
       return;
     }
-    const delivery = Math.round(Number(values.delivery.value) * 100);
-    const quote = rentalPricing({
-      equipment: Math.round(Number(values.price.value) * 100) * Number(values.days.value),
-      commissionBps,
-      delivery,
-      deliveryToOwner: delivery,
+    const line = {
+      dailyRate: Math.round(Number(values.price.value) * 100),
+      quantity: Number(values.quantity.value),
+      days,
+    };
+    line.total = line.dailyRate * line.quantity * line.days;
+    const quote = checkoutPricing([line], {
+      delivery: Math.round(Number(values.delivery.value) * 100),
       protection: Number(values.protection.value),
+      lateDays: Number(values.lateDays.value),
     });
-    $("#calculator-result").innerHTML = `<strong>Renter total ${price(quote.total)}</strong><br>Commission ${price(quote.commission)}<br>Owner proceeds ${price(quote.ownerProceeds)}`;
+    result.innerHTML = `<p><strong>${linePrice(line)} in equipment</strong></p>${priceBreakdown(quote)}
+      <p class="fine">Owner commission (${demoCheckoutPolicy.commissionBps / 100}% deducted from equipment): ${price(quote.ownerCommission)} · Estimated owner proceeds: ${price(quote.ownerProceeds)}</p>`;
   }
   form.addEventListener("input", updateQuote);
   form.addEventListener("submit", (event) => event.preventDefault());
@@ -542,6 +632,11 @@ function showCalculator() {
 }
 
 function updateRoute() {
+  if (location.hash === "#checkout") {
+    showCheckout();
+    return;
+  }
+  leaveCheckout();
   const match = /^#listing\/(\d+)$/.exec(location.hash);
   if (match) {
     listingDialogHash = location.hash;
@@ -596,9 +691,23 @@ async function initialize() {
       `<button type="button" class="chip" data-category="${escape(category)}">${icon ? `${icon} ` : ""}${escape(category || "All equipment")}</button>`
     ).join("");
     projects.forEach(([name], index) => fields.project.add(new Option(name, index)));
-    for (const area of [...new Set(listings.map((item) => item.area))].sort()) {
-      fields.area.add(new Option(area, area));
+    const cities = [...new Set(listings.map((item) => item.city))].sort();
+    for (const city of cities) fields.city.add(new Option(city, city));
+    function updateNeighborhoods() {
+      fields.area.replaceChildren(new Option("All neighborhoods", ""));
+      for (const city of cities.filter((city) => !fields.city.value || city === fields.city.value)) {
+        const group = document.createElement("optgroup");
+        group.label = city;
+        const neighborhoods = [...new Set(listings.filter((item) => item.city === city).map((item) => item.area))].sort();
+        for (const area of neighborhoods) group.append(new Option(area, area));
+        fields.area.append(group);
+      }
     }
+    updateNeighborhoods();
+    fields.city.addEventListener("change", () => {
+      updateNeighborhoods();
+      renderCatalog();
+    });
     fields.sort.addEventListener("change", renderCatalog);
     fields.area.addEventListener("change", renderCatalog);
     fields.max.addEventListener("input", renderCatalog);
@@ -626,12 +735,14 @@ async function initialize() {
       event.preventDefault();
       renderCatalog();
     });
-    $("#catalog-form").addEventListener("reset", () => {
-      setTimeout(() => {
-        $("#project-tip").textContent = "Choose a project to narrow the catalog.";
-        selectCategory("");
-        renderCatalog();
-      }, 0);
+    $("#catalog-form").addEventListener("reset", (event) => {
+      event.preventDefault();
+      for (const name of ["q", "max", "city", "project"]) fields[name].value = "";
+      fields.sort.value = "newest";
+      $("#project-tip").textContent = "Choose a project to narrow the catalog.";
+      selectCategory("");
+      updateNeighborhoods();
+      renderCatalog();
     });
     window.addEventListener("hashchange", updateRoute);
     renderCatalog();

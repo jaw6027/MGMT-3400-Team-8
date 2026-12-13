@@ -245,3 +245,106 @@ a.item-card {
   list-style: none;
   padding: 0;
 }
+
+#catalog-form .search {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)) auto;
+}
+
+#catalog-form .search label {
+  width: auto;
+  min-width: 0;
+}
+
+#checkout-page {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: clamp(1rem, 4vw, 3rem);
+}
+
+#checkout-page h1 {
+  font-size: clamp(2rem, 5vw, 3.2rem);
+  margin: .3rem 0 .7rem;
+}
+
+.checkout-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(1rem, 3vw, 2rem);
+}
+
+.checkout-summary h2 {
+  margin-top: 0;
+}
+
+.checkout-line p {
+  margin: .3rem 0;
+}
+
+.demo-payments {
+  min-width: 0;
+}
+
+.demo-payments legend {
+  font-weight: 700;
+}
+
+.demo-payments label {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-height: 44px;
+  margin: 0;
+}
+
+.demo-payments input {
+  width: auto;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.price-breakdown {
+  margin: 1rem 0;
+}
+
+.price-breakdown div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .7rem;
+  padding: .45rem 0;
+}
+
+.price-breakdown dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.price-breakdown div:last-child {
+  border-top: 1px solid var(--line);
+  margin-top: .35rem;
+  font-weight: 700;
+}
+
+.demo-order-number {
+  font-weight: 650;
+}
+
+@media (max-width: 750px) {
+  #catalog-form .search {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #catalog-form .search-query {
+    grid-column: 1 / -1;
+  }
+
+  #catalog-form .search button {
+    grid-column: 1 / -1;
+  }
+
+  .checkout-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

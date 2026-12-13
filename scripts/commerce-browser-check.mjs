@@ -97,7 +97,7 @@ try {
   ).toBeVisible();
   const comparable = await api(owner, "/api/listings", {
     title: "Second drill",
-    area: "Bakersfield",
+    area: "Central Bakersfield",
     category: "Tools and Equipment",
     price: 16,
     description: "Includes screwdriver bits.",

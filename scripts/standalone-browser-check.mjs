@@ -102,7 +102,7 @@ try {
   await expect.poll(cardIds).toEqual([12]);
   await max.fill("25");
   await expect.poll(cardIds).toEqual([13, 12]);
-  await area.selectOption("Bakersfield");
+  await area.selectOption("Central Bakersfield");
   await expect.poll(cardIds).toEqual([13]);
   await reset();
   await query.fill("lights");
@@ -114,6 +114,23 @@ try {
   await sort.selectOption("price_asc");
   await expect.poll(cardIds).toEqual([12, 18, 4, 19, 14]);
   await reset();
+  const city = page.getByLabel("City", { exact: true });
+  await expect(area.locator("optgroup")).toHaveCount(2);
+  await city.selectOption("Los Angeles");
+  await expect.poll(cardIds).toEqual(list(newest).filter((id) => catalog[id - 1].city === "Los Angeles"));
+  await expect(area.locator('optgroup[label="Bakersfield"]')).toHaveCount(0);
+  await area.selectOption("Echo Park");
+  await expect.poll(cardIds).toEqual([20]);
+  await query.fill("Los Angeles projector");
+  await expect.poll(cardIds).toEqual([20]);
+  await city.selectOption("Bakersfield");
+  await expect(area).toHaveValue("");
+  await expect.poll(cardIds).toEqual([]);
+  await query.fill("Bakersfield");
+  await area.selectOption("Seven Oaks");
+  await expect.poll(cardIds).toEqual([19, 18, 14, 12, 4]);
+  await reset();
+  await expect(area.locator("optgroup")).toHaveCount(2);
   await max.fill("25");
   await expect.poll(cardIds).toEqual(list(newest).filter((id) => catalog[id - 1].price <= 2500));
   await reset();
@@ -140,7 +157,7 @@ try {
   await dates();
   await expect(dialog.locator("#estimate")).toContainText("$12.00 total");
   await dialog.getByRole("button", { name: "Save demo request" }).click();
-  await expect(dialog.getByRole("status")).toHaveText("Demo rental request submitted and saved.");
+  await expect(dialog.getByRole("status")).toHaveText("Rental request saved. Order NR-DEMO-0001.");
   await expect(dialog.getByText(/\$12.00 · Submitted/)).toBeVisible();
   await dialog.getByRole("link", {name:"View listing and review"}).click();
   await dates();
@@ -156,7 +173,18 @@ try {
   await expect(dialog.getByText("The drill worked well; one battery needed charging.")).toBeVisible();
   await close();
   await page.getByRole("button", { name: "Fee calculator" }).click();
-  await expect(dialog.locator("#calculator-result")).toContainText("$70.00");
+  const calculator = dialog.locator("#calculator-result");
+  await expect(calculator).toContainText("$70.00");
+  await expect(calculator.locator("dd").last()).toHaveText("$104.56");
+  await dialog.getByLabel("Quantity").fill("2");
+  await dialog.getByLabel("Return date").fill(day(2));
+  await dialog.getByLabel("Late days to estimate").fill("2");
+  await expect(calculator.locator("dd").last()).toHaveText("$288.69");
+  await expect(calculator.locator("p").filter({ hasText: "Potential late fee:" })).toContainText("$210.00 for 2 late days");
+  await expect(calculator.locator("dl > div > dt")).toHaveCount(5);
+  await expect(calculator.locator("dl > div > dd")).toHaveText(["$210.00", "$10.50", "$18.19", "$50.00", "$288.69"]);
+  assert.equal(await calculator.evaluate((element) =>
+    [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim())), false);
   await close();
   // Prepare a cart with a single-instance tool and a set with multiple units.
   await page.getByRole("button", { name: "Add Outdoor café string light kit to cart" }).click();
@@ -208,26 +236,69 @@ try {
   await expect(dialog.getByRole("group", { name: "Padded outdoor folding chair" }).getByLabel("Quantity")).toHaveValue("2");
   await expect(dialog.getByRole("group", { name: "Outdoor café string light kit" }).getByLabel("Return date")).toHaveValue(day(5));
   await expect(dialog.locator("#cart-total")).toHaveText("Combined rental total: $60.00");
+  await close();
+  await page.getByRole("button", { name: "Add Portable 1080p projector to cart" }).click();
+  await page.getByRole("button", { name: /Cart 4/ }).click();
+  const projector = dialog.getByRole("group", { name: "Portable 1080p projector" });
+  await projector.getByLabel("Pickup date").fill(day(6));
+  // Some browser date pickers commit on submission without an input event.
+  await projector.getByLabel("Return date").evaluate((input, date) => { input.value = date; }, day(6));
   await dialog.getByRole("button", { name: "Proceed to checkout" }).click();
-  await expect(dialog.getByText("2 days × $22.00 = $44.00 total", { exact: false })).toBeVisible();
-  await expect(dialog.getByText("$8.00 × 2 units or sets = $16.00 total", { exact: false })).toBeVisible();
-  await dialog.getByRole("button", { name: "Submit combined request" }).click();
-  await expect(dialog.getByRole("status")).toHaveText("Combined demo rental request submitted and saved.");
-  await expect(dialog.getByText("Request total $60.00 · Submitted")).toBeVisible();
-  await expect(dialog.locator(".request-items li")).toHaveCount(2);
+  const checkout = page.locator("#checkout-page");
+  await expect(checkout.getByRole("heading", { name: "Review rental request" })).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await expect(checkout.getByText(/Qty 1 · 2 days × \$22.00 = \$44.00 total/)).toBeVisible();
+  await expect(checkout.getByText(/Qty 2 · 1 day × \$8.00 × 2 units or sets = \$16.00 total/)).toBeVisible();
+  await expect(checkout.locator("dl > div > dt")).toHaveText([
+    "Equipment subtotal", "Demo service fee (5%)", "Demo sales tax (8.25%)",
+    "Refundable security deposit", "Estimated total",
+  ]);
+  await expect(checkout.locator("dl > div > dd")).toHaveText(["$98.00", "$4.90", "$8.49", "$25.00", "$136.39"]);
+  await expect(checkout.locator("p").filter({ hasText: "Potential late fee:" })).toContainText("$114.00 for 1 late day");
+  await expect(checkout.getByRole("radio")).toHaveCount(4);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await checkout.getByRole("button", { name: "Place rental request" }).click();
+  await expect(checkout).toBeVisible();
+  await checkout.getByRole("button", { name: "Back to cart" }).click();
+  await expect(projector.getByLabel("Return date")).toHaveValue(day(6));
+  await dialog.getByRole("button", { name: "Proceed to checkout" }).click();
+  await checkout.getByRole("radio", { name: "Credit or debit card" }).check();
+  await checkout.getByRole("button", { name: "Place rental request" }).click();
+  await expect(dialog.getByRole("status")).toHaveText("Rental request saved. Order NR-DEMO-0002.");
+  await expect(dialog.getByText("Request total $136.39 · Submitted")).toBeVisible();
+  await expect(dialog.locator("details[open] p").filter({ hasText: "Simulated payment method: Credit or debit card" })).toBeVisible();
+  await expect(dialog.locator(".request-items li")).toHaveCount(3);
   await expect(page.locator("#cart-count")).toHaveText("0");
   await page.reload();
   await page.getByRole("button", { name: "My demo rentals" }).click();
-  await expect(dialog.getByText("Request total $60.00 · Submitted")).toBeVisible();
-  await expect(dialog.locator(".request-items li")).toHaveCount(2);
-  await expect(dialog.getByRole("button", { name: "Remove demo request" })).toHaveCount(1);
+  await expect(dialog.getByText("Order NR-DEMO-0002 · Submitted")).toBeVisible();
+  await expect(dialog.getByText("Request total $136.39 · Submitted")).toBeVisible();
+  await dialog.getByText("Payment and price breakdown", { exact: true }).click();
+  await expect(dialog.locator("dl > div > dd").last()).toHaveText("$136.39");
   await close();
+
+  for (const [index, method] of ["Apple Pay", "Google Pay", "PayPal"].entries()) {
+    await page.getByRole("button", { name: "Add Portable 1080p projector to cart" }).click();
+    await page.getByRole("button", { name: /Cart 1/ }).click();
+    await projector.getByLabel("Pickup date").fill(day(7 + index));
+    await projector.getByLabel("Return date").fill(day(7 + index));
+    await dialog.getByRole("button", { name: "Proceed to checkout" }).click();
+    await checkout.getByRole("radio", { name: method }).check();
+    await checkout.getByRole("button", { name: "Place rental request" }).click();
+    await expect(dialog.getByRole("status")).toHaveText(`Rental request saved. Order NR-DEMO-000${index + 3}.`);
+    await expect(dialog.locator("details[open] p").filter({ hasText: `Simulated payment method: ${method}. No charge was made.` })).toBeVisible();
+    await close();
+  }
   await page.getByRole("button", { name: /Cart 0/ }).click();
   await expect(dialog.getByText(/Your cart is empty/)).toBeVisible();
+  await close();
+  await page.getByRole("button", { name: "Fee calculator" }).click();
+  await expect(dialog.locator("#calculator-result dd").last()).toHaveText("$104.56");
+  assert.equal(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth), true);
 
   assert.deepEqual([...new Set(requests)], [origin]);
   assert.deepEqual(errors, []);
-  console.log("Standalone Chromium passed: 20 listings and images; combined neighborhood, price, keyword and sort filters; validated requests and reviews; persistent cart, quantities, dates, totals, combined checkout, and mobile layout.");
+  console.log("Standalone Chromium passed: 20 listings and images; combined neighborhood, price, keyword and sort filters; validated requests and reviews; persistent cart, two-city search, itemized fees, four simulated payment methods, saved order numbers and mobile checkout.");
 } finally {
   await context?.close();
   if (server.listening) await new Promise((done) => server.close(done));
