@@ -14,9 +14,22 @@ const file = process.argv[2]
   : join(temporary, "NeighborRent-Interactive-Demo.html");
 if (!process.argv[2]) execFileSync(process.execPath, ["scripts/build-standalone-demo.mjs", file]);
 const output = await readFile(file);
-const server = createServer((req, res) => req.url === "/demo.html"
-  ? res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(output)
-  : res.writeHead(404).end());
+const server = createServer((req, res) => {
+  const contentType = { "Content-Type": "text/html; charset=utf-8" };
+  if (req.url === "/demo.html") res.writeHead(200, contentType).end(output);
+  else if (req.url === "/forms-disabled.html") {
+    res.writeHead(200, {
+      ...contentType,
+      "Content-Security-Policy": "sandbox allow-scripts allow-same-origin",
+    }).end(output);
+  } else res.writeHead(404).end();
+});
+const startServer = async () => {
+  if (!server.listening) {
+    await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+  }
+  return `http://127.0.0.1:${server.address().port}`;
+};
 const profile = join(temporary, "chrome");
 const open = () => chromium.launchPersistentContext(profile, {
   executablePath: "/usr/bin/chromium",
@@ -54,8 +67,7 @@ try {
   } catch (error) {
     if (!error.message.includes("ERR_BLOCKED_BY_ADMINISTRATOR")) throw error;
     console.log("Managed Chromium blocks file://. Testing the exact HTML bytes over loopback with external requests blocked.");
-    await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
-    origin = `http://127.0.0.1:${server.address().port}/demo.html`;
+    origin = (await startServer()) + "/demo.html";
   }
   async function prepare(page) {
     watch(page);
@@ -341,6 +353,27 @@ try {
 
   assert.deepEqual([...new Set(requests)], [origin]);
   assert.deepEqual(errors, []);
+  const restricted = await context.newPage();
+  const restrictedUrl = (await startServer()) + "/forms-disabled.html";
+  const restrictedErrors = [];
+  restricted.on("pageerror", (error) => restrictedErrors.push(error.message));
+  restricted.on("console", (message) => {
+    if (message.type() === "error") restrictedErrors.push(message.text());
+  });
+  await restricted.route("**/*", (route) =>
+    route.request().url() === restrictedUrl ? route.continue() : route.abort());
+  await restricted.goto(restrictedUrl);
+  await restricted.getByRole("button", { name: "Add Cordless drill kit to cart" }).click();
+  await restricted.getByRole("button", { name: /Cart 1/ }).click();
+  await restricted.getByRole("button", { name: "Proceed to checkout" }).click();
+  const restrictedCheckout = restricted.locator("#checkout-page");
+  await expect(restrictedCheckout.getByRole("heading", { name: "Review rental request" })).toBeVisible();
+  await expect(restricted.getByRole("dialog")).toBeHidden();
+  await expect(restrictedCheckout.getByLabel("Pickup date")).toHaveValue("");
+  await expect(restrictedCheckout.getByLabel("Return date")).toBeEditable();
+  assert.deepEqual(restrictedErrors, []);
+  await restricted.close();
+  console.log("Proceed to Checkout opened the generated demo with browser form submission disabled.");
   console.log("Standalone Chromium passed: 20 listings and images; combined neighborhood, price, keyword and sort filters; validated requests and reviews; persistent cart, nationwide city, county and ZIP search, itemized fees, four simulated payment methods, saved order numbers and mobile checkout.");
 } finally {
   await context?.close();

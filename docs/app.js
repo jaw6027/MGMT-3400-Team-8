@@ -393,7 +393,7 @@ function showCart(cart = null, persistedCart = cart) {
       ${cart.map((line) => cartLineMarkup(line, true)).join("")}
       <p id="cart-total" aria-live="polite"></p>
       <p class="form-error" role="alert"></p>
-      <button class="dark full" type="submit">Proceed to checkout</button>
+      <button class="dark full" id="proceed-to-checkout" type="button">Proceed to checkout</button>
     </form>` : '<p class="empty">Your cart is empty. Browse equipment to add a listing.</p>');
   const form = $("#cart-form");
   if (!form) return;
@@ -414,8 +414,7 @@ function showCart(cart = null, persistedCart = cart) {
       }
     };
   }
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
+  form.querySelector("#proceed-to-checkout").addEventListener("click", () => {
     try {
       showCheckout(editor.drafts(), editor.savedCart());
     } catch (error) {
