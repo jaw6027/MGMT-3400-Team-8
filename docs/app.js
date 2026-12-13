@@ -1,4 +1,5 @@
 import { demoProtectionFee, demoCheckoutPolicy, checkoutPricing } from "./pricing.js";
+import { createLocationSearch, locationText } from "./location-search.js";
 import { readDemoState, writeDemoState, makeDemoRequest, rentalKey } from "./rental-state.js";
 const $ = (selector) => document.querySelector(selector);
 const fields = $("#catalog-form").elements;
@@ -42,6 +43,7 @@ const bundle = embedded ? JSON.parse(embedded.textContent) : null;
 const reviewKey = "mgmt-3400-team-8-neighborrent-demo-reviews";
 
 let listings = [];
+let locationSearch;
 let selectedCategory = "";
 let listingDialogHash = "";
 
@@ -94,20 +96,25 @@ function listingCard(item, reviews) {
 }
 
 function renderCatalog() {
-  const normalize = (value) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
-  const terms = normalize(fields.q.value).match(/[a-z0-9]+/g) ?? [];
+  const terms = locationText(fields.q.value).split(" ").filter(Boolean);
+  const location = fields.location.value.trim();
+  const matches = location ? locationSearch.find(location) : [];
+  const nearby = location ? listings.filter((item) => matches.some((match) => locationSearch.matches(item, match))) : listings;
+  const placeNames = [...new Set(matches.map(locationSearch.label))];
+  $("#location-feedback").textContent = matches.length
+    ? placeNames.length === 1 ? `Location found: ${placeNames[0]}` :
+      `Found ${placeNames.length} locations named “${location}”. Add a state or ZIP to narrow the search.`
+    : "";
   const cents = fields.max.value ? Math.floor(Number(fields.max.value) * 100 + 1e-7) : Infinity;
   if (!fields.max.validity.valid) {
     $("#search-error").textContent = "Enter a valid maximum price of $0 or more.";
     return;
   }
   $("#search-error").textContent = "";
-  const results = listings.filter((item) => {
-    const searchable = normalize(`${item.title} ${item.description} ${item.category} ${item.city} ${item.area} ${item.keywords ?? ""}`);
+  const results = nearby.filter((item) => {
+    const searchable = locationText(`${item.title} ${item.description} ${item.category} ${item.city} ${item.area} ${item.keywords ?? ""}`);
     return (!selectedCategory || item.category === selectedCategory) &&
       terms.every((term) => searchable.includes(term)) &&
-      (!fields.city.value || item.city === fields.city.value) &&
-      (!fields.area.value || item.area === fields.area.value) &&
       item.price <= cents;
   });
   const sort = fields.sort.value;
@@ -119,9 +126,17 @@ function renderCatalog() {
   });
   $("#result-count").textContent = `${results.length} ${results.length === 1 ? "item" : "items"} to explore`;
   const reviews = localReviews();
-  catalog.innerHTML = results.length
-    ? results.map((item) => listingCard(item, reviews)).join("")
-    : '<div class="empty"><h3>No equipment found.</h3><p>Try another search, neighborhood, category, or maximum price.</p></div>';
+  if (results.length) {
+    catalog.innerHTML = results.map((item) => listingCard(item, reviews)).join("");
+    return;
+  }
+  if (location && !matches.length) {
+    catalog.innerHTML = '<div class="empty"><h3>Location not found in the offline directory.</h3><p>Try a city and state, a county and state, or a five-digit ZIP code.</p></div>';
+  } else if (location && !nearby.length) {
+    catalog.innerHTML = '<div class="empty"><h3>No demo listings in this location.</h3><p>The location is in the directory. Try another location to browse sample equipment.</p></div>';
+  } else {
+    catalog.innerHTML = '<div class="empty"><h3>No equipment matches your filters.</h3><p>Try another equipment search, category, or maximum price.</p></div>';
+  }
 }
 
 function selectCategory(category) {
@@ -292,6 +307,75 @@ function showRentals(confirmed = null) {
   }
 }
 
+function cartLineMarkup(line, removable = false) {
+  const item = equipmentById(line.listingId);
+  const stock = item?.stock ?? 1;
+  return `<fieldset class="availability-box cart-line" data-cart-line="${line.listingId}" tabindex="-1">
+    <legend>${escape(item?.title ?? "Unavailable equipment")}</legend>
+    <p>${item ? `${price(item.price)} / day · ${escape(locationLabel(item))}` : ""}</p>
+    <div class="field-row">
+      <label>Pickup date<input name="start" type="date" min="${today}" value="${escape(line.start)}" required></label>
+      <label>Return date<input name="end" type="date" min="${escape(line.start || today)}" value="${escape(line.end)}" required></label>
+    </div>
+    ${stock > 1 ? `<label>Quantity<select name="quantity">${Array.from({ length: stock }, (_, index) =>
+      `<option value="${index + 1}" ${line.quantity === index + 1 ? "selected" : ""}>${index + 1}</option>`).join("")}</select></label>` : '<p class="fine">Quantity 1 · one unit or set available</p>'}
+    <p class="cart-price" aria-live="polite"></p>
+    ${removable ? `<button class="text" type="button" data-remove-line="${line.listingId}">Remove item</button>` : ""}
+  </fieldset>`;
+}
+
+function wireCartEditor(form, cart, showEstimate) {
+  const fields = [...form.querySelectorAll("[data-cart-line]")];
+  const feedback = form.querySelector(".form-error");
+  const drafts = () => fields.map((field) => ({
+    listingId: Number(field.dataset.cartLine),
+    start: field.querySelector('[name="start"]').value,
+    end: field.querySelector('[name="end"]').value,
+    quantity: Number(field.querySelector('[name="quantity"]')?.value ?? 1),
+  }));
+  function updatePrices() {
+    const quotes = drafts().map((line, index) => {
+      const field = fields[index];
+      const output = field.querySelector(".cart-price");
+      field.querySelector('[name="end"]').min = line.start || today;
+      const error = rentalError(equipmentById(line.listingId), line);
+      if (error) {
+        output.textContent = line.start && line.end ? error : "Choose pickup and return dates to see this item’s total.";
+        return null;
+      }
+      const quote = quoteLine(line);
+      output.textContent = `Qty ${line.quantity} · ${linePrice(quote)}`;
+      return quote;
+    });
+    showEstimate(quotes.filter(Boolean), quotes.every(Boolean));
+  }
+
+  let lastSaved = cart;
+  function saveDraft(draft) {
+    const state = readDemoState();
+    if (state.cart.length !== lastSaved.length || state.cart.some((line, index) =>
+      rentalKey(line) !== rentalKey(lastSaved[index]) || line.quantity !== lastSaved[index].quantity)) {
+      throw new Error("This cart changed in another tab. Reopen the cart to review it.");
+    }
+    storeCart(state, draft);
+    lastSaved = draft;
+    return { ...state, cart: draft };
+  }
+
+  form.addEventListener("input", (event) => {
+    if (!event.target.closest("[data-cart-line]")) return;
+    updatePrices();
+    try {
+      saveDraft(drafts());
+      feedback.textContent = "";
+    } catch (error) {
+      feedback.textContent = error.message;
+    }
+  });
+  updatePrices();
+  return { drafts, saveDraft, fields, feedback };
+}
+
 function showCart() {
   leaveCheckout();
   listingDialogHash = "";
@@ -304,111 +388,55 @@ function showCart() {
     return;
   }
   openDialog("ACADEMIC DEMO", "Rental cart", cart.length ? `
-    <p>Choose dates separately for each listing. Both pickup and return days count.</p>
+    <p>Choose dates here or at checkout. Both pickup and return days count.</p>
     <form id="cart-form" novalidate>
-      ${cart.map((line) => {
-        const item = equipmentById(line.listingId);
-        const stock = item?.stock ?? 1;
-        return `<fieldset class="availability-box cart-line" data-cart-line="${line.listingId}">
-          <legend>${escape(item?.title ?? "Unavailable equipment")}</legend>
-          <p>${item ? `${price(item.price)} / day · ${escape(locationLabel(item))}` : ""}</p>
-          <div class="field-row">
-            <label>Pickup date<input name="start" type="date" min="${today}" value="${escape(line.start)}" required></label>
-            <label>Return date<input name="end" type="date" min="${escape(line.start || today)}" value="${escape(line.end)}" required></label>
-          </div>
-          ${stock > 1 ? `<label>Quantity<select name="quantity">${Array.from({ length: stock }, (_, index) => `<option value="${index + 1}" ${line.quantity === index + 1 ? "selected" : ""}>${index + 1}</option>`).join("")}</select></label>` : '<p class="fine">Quantity 1 · one unit or set available</p>'}
-          <p class="cart-price" aria-live="polite"></p>
-          <button class="text" type="button" data-remove-line>Remove item</button>
-        </fieldset>`;
-      }).join("")}
+      ${cart.map((line) => cartLineMarkup(line, true)).join("")}
       <p id="cart-total" aria-live="polite"></p>
       <p class="form-error" role="alert"></p>
       <button class="dark full" type="submit">Proceed to checkout</button>
     </form>` : '<p class="empty">Your cart is empty. Browse equipment to add a listing.</p>');
   const form = $("#cart-form");
   if (!form) return;
-  const lines = [...form.querySelectorAll("[data-cart-line]")];
-  const formError = form.querySelector(".form-error");
-  const draftLine = (line) => ({
-    listingId: Number(line.dataset.cartLine),
-    start: line.querySelector('[name="start"]').value,
-    end: line.querySelector('[name="end"]').value,
-    quantity: Number(line.querySelector('[name="quantity"]')?.value ?? 1),
+  const editor = wireCartEditor(form, cart, (quoted, valid) => {
+    const subtotal = quoted.reduce((sum, line) => sum + line.total, 0);
+    $("#cart-total").textContent = valid ? `Combined rental total: ${price(subtotal)}` :
+      `Subtotal for items with valid dates: ${price(subtotal)}`;
   });
-  function updatePrices() {
-    let subtotal = 0;
-    let incomplete = false;
-    for (const line of lines) {
-      const draft = draftLine(line);
-      line.querySelector('[name="end"]').min = draft.start || today;
-      const output = line.querySelector(".cart-price");
-      try {
-        const quote = quoteLine(draft);
-        output.textContent = linePrice(quote);
-        subtotal += quote.total;
-      } catch (error) {
-        incomplete = true;
-        output.textContent = draft.start && draft.end ? error.message : "Choose dates to see the item total.";
-      }
-    }
-    $("#cart-total").textContent = incomplete ? `Subtotal for items with valid dates: ${price(subtotal)}` : `Combined rental total: ${price(subtotal)}`;
-  }
-  updatePrices();
-
-  const sameCart = (a, b) => a.length === b.length &&
-    a.every((line, index) => rentalKey(line) === rentalKey(b[index]) && line.quantity === b[index].quantity);
-  let lastSaved = cart;
-  function saveDraft(draft) {
-    const state = readDemoState();
-    if (!sameCart(state.cart, lastSaved))
-      throw new Error("This cart changed in another tab. Reopen the cart before checking out.");
-    storeCart(state, draft);
-    lastSaved = draft;
-  }
-  form.addEventListener("input", () => {
-    updatePrices();
-    try {
-      saveDraft(lines.map(draftLine));
-      formError.textContent = "";
-    } catch (error) {
-      formError.textContent = error.message;
-    }
-  });
-  for (const line of lines) {
-    line.querySelector("[data-remove-line]").onclick = () => {
+  for (const button of form.querySelectorAll("[data-remove-line]")) {
+    button.onclick = () => {
       try {
         const state = readDemoState();
-        storeCart(state, state.cart.filter((item) => item.listingId !== Number(line.dataset.cartLine)));
+        storeCart(state, state.cart.filter((item) => item.listingId !== Number(button.dataset.removeLine)));
         showCart();
         (dialog.querySelector("[data-remove-line]") ?? dialog.querySelector(".close")).focus();
       } catch {
-        formError.textContent = "This browser couldn’t remove the item.";
+        editor.feedback.textContent = "This browser couldn’t remove the item.";
       }
     };
   }
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     try {
-      const draft = lines.map(draftLine);
-      draft.forEach(quoteLine);
-      saveDraft(draft);
+      const draft = editor.drafts();
+      editor.saveDraft(draft);
+      showCheckout(draft);
       dialog.close();
-      location.hash = "checkout";
+      $("#checkout-title").focus();
     } catch (error) {
-      formError.textContent = error.message;
+      editor.feedback.textContent = error.message;
     }
   });
 }
 
-function showCheckout() {
-  let quoted;
+function showCheckout(cart = null) {
   try {
-    quoted = readDemoState().cart.map(quoteLine);
-    if (!quoted.length) throw new Error("Add equipment before checking out.");
-  } catch (error) {
+    cart ??= readDemoState().cart;
+    if (!cart.length) {
+      showCart();
+      return;
+    }
+  } catch {
     showCart();
-    const feedback = dialog.querySelector(".form-error");
-    if (feedback) feedback.textContent = error.message;
     return;
   }
   $("#main").hidden = true;
@@ -417,11 +445,10 @@ function showCheckout() {
     <p class="eyebrow">Academic demo</p>
     <h1 id="checkout-title" tabindex="-1">Review rental request</h1>
     <button class="text" type="button" id="back-to-cart">← Back to cart</button>
-    <form id="checkout-form" class="checkout-grid">
+    <form id="checkout-form" class="checkout-grid" novalidate>
       <section aria-labelledby="checkout-items"><h2 id="checkout-items">Rental items</h2>
-        <ul class="demo-rental-list">${quoted.map((line) => `<li class="availability-box checkout-line">
-          <strong>${escape(line.title)}</strong><p>${escape(line.start)} to ${escape(line.end)}</p>
-          <p>Qty ${line.quantity} · ${linePrice(line)}</p></li>`).join("")}</ul>
+        <p>Confirm quantities and pickup and return dates for each item.</p>
+        ${cart.map((line) => cartLineMarkup(line)).join("")}
         <fieldset class="availability-box demo-payments"><legend>Simulated payment method</legend>
           <p>No payment will be made. Choose a method to demonstrate the checkout flow.</p>
           ${Object.entries(paymentMethods).map(([value, label]) => `<label><input type="radio" name="payment" value="${value}" required> ${label}</label>`).join("")}
@@ -429,26 +456,40 @@ function showCheckout() {
       </section>
       <section class="availability-box checkout-summary" aria-labelledby="checkout-summary-title">
         <h2 id="checkout-summary-title">Price summary</h2>
-        ${priceBreakdown(checkoutPricing(quoted))}
+        <div id="checkout-prices" aria-live="polite"></div>
         <p class="form-error" role="alert"></p>
         <button class="dark full" type="submit">Place rental request</button>
       </section>
     </form>`;
   $("#checkout-title").focus();
   $("#back-to-cart").onclick = showCart;
-  $("#checkout-form").onsubmit = (event) => {
+  const form = $("#checkout-form");
+  const editor = wireCartEditor(form, cart, (quoted, valid) => {
+    $("#checkout-prices").innerHTML = valid ? priceBreakdown(checkoutPricing(quoted)) :
+      "<p>Confirm valid dates for every item to see fees, taxes, and your estimated total.</p>";
+  });
+  form.onsubmit = (event) => {
     event.preventDefault();
-    const error = checkoutPage.querySelector(".form-error");
+    const draft = editor.drafts();
+    for (const [index, line] of draft.entries()) {
+      const item = equipmentById(line.listingId);
+      const invalid = rentalError(item, line);
+      if (invalid) {
+        editor.feedback.textContent = `${item?.title ?? "Equipment"}: ${invalid}`;
+        editor.fields[index].focus();
+        return;
+      }
+    }
+    const method = new FormData(form).get("payment");
+    if (!Object.hasOwn(paymentMethods, method)) {
+      editor.feedback.textContent = "Choose a simulated payment method.";
+      form.querySelector('[name="payment"]').focus();
+      return;
+    }
     try {
-      const method = new FormData(event.currentTarget).get("payment");
-      if (!Object.hasOwn(paymentMethods, method)) throw new Error("Choose a demo payment method.");
-      const state = readDemoState();
-      const updated = state.cart.map(quoteLine);
-      if (JSON.stringify(updated) !== JSON.stringify(quoted))
-        throw new Error("Your cart changed. Go back to the cart to review it before submitting.");
-      submitRequest(state, updated, method);
-    } catch (failure) {
-      error.textContent = failure.message;
+      submitRequest(editor.saveDraft(draft), draft.map(quoteLine), method);
+    } catch (error) {
+      editor.feedback.textContent = error.message;
     }
   };
 }
@@ -661,6 +702,9 @@ function finishClose() {
 $("#calculator-button").addEventListener("click", showCalculator);
 $("#rentals-button").addEventListener("click", () => showRentals());
 $("#cart-button").addEventListener("click", showCart);
+for (const link of document.querySelectorAll('a[href="#equipment"], a[href="#main"]')) {
+  link.addEventListener("click", leaveCheckout);
+}
 window.addEventListener("storage", () => refreshCartCount());
 catalog.addEventListener("click", (event) => {
   const button = event.target.closest("[data-add]");
@@ -679,37 +723,32 @@ dialog.addEventListener("close", finishClose);
 
 async function initialize() {
   try {
-    if (bundle) {
-      listings = bundle.catalog;
-    } else {
-      const response = await fetch("./catalog.json");
-      if (!response.ok) throw new Error("Catalog unavailable");
-      listings = await response.json();
+    async function loadDemoJson(path) {
+      const response = await fetch(path);
+      if (!response.ok) throw new Error(`Could not load ${path}`);
+      return response.json();
     }
+    const [inventory, directory] = bundle
+      ? [bundle.catalog, bundle.locationDirectory]
+      : await Promise.all([loadDemoJson("./catalog.json"), loadDemoJson("./us-locations.json")]);
+    listings = inventory;
+    locationSearch = createLocationSearch(directory, listings);
     const chips = [["", ""], ...categories];
     $("#categories").innerHTML = chips.map(([category, icon]) =>
       `<button type="button" class="chip" data-category="${escape(category)}">${icon ? `${icon} ` : ""}${escape(category || "All equipment")}</button>`
     ).join("");
     projects.forEach(([name], index) => fields.project.add(new Option(name, index)));
-    const cities = [...new Set(listings.map((item) => item.city))].sort();
-    for (const city of cities) fields.city.add(new Option(city, city));
-    function updateNeighborhoods() {
-      fields.area.replaceChildren(new Option("All neighborhoods", ""));
-      for (const city of cities.filter((city) => !fields.city.value || city === fields.city.value)) {
-        const group = document.createElement("optgroup");
-        group.label = city;
-        const neighborhoods = [...new Set(listings.filter((item) => item.city === city).map((item) => item.area))].sort();
-        for (const area of neighborhoods) group.append(new Option(area, area));
-        fields.area.append(group);
-      }
-    }
-    updateNeighborhoods();
-    fields.city.addEventListener("change", () => {
-      updateNeighborhoods();
+    const suggestions = $("#location-suggestions");
+    fields.location.addEventListener("input", () => {
+      suggestions.replaceChildren(...locationSearch.suggestions(fields.location.value).map(({ value, label }) => {
+        const option = document.createElement("option");
+        option.value = value;
+        if (label) option.label = label;
+        return option;
+      }));
       renderCatalog();
     });
     fields.sort.addEventListener("change", renderCatalog);
-    fields.area.addEventListener("change", renderCatalog);
     fields.max.addEventListener("input", renderCatalog);
     fields.q.addEventListener("input", renderCatalog);
     refreshCartCount();
@@ -737,11 +776,11 @@ async function initialize() {
     });
     $("#catalog-form").addEventListener("reset", (event) => {
       event.preventDefault();
-      for (const name of ["q", "max", "city", "project"]) fields[name].value = "";
+      for (const name of ["q", "max", "location", "project"]) fields[name].value = "";
       fields.sort.value = "newest";
       $("#project-tip").textContent = "Choose a project to narrow the catalog.";
       selectCategory("");
-      updateNeighborhoods();
+      suggestions.replaceChildren();
       renderCatalog();
     });
     window.addEventListener("hashchange", updateRoute);

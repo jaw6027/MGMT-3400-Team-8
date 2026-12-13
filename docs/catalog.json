@@ -16,7 +16,10 @@
       3
     ],
     "keywords": "power washing patio cleaning",
-    "city": "Bakersfield"
+    "city": "Bakersfield",
+    "state": "CA",
+    "county": "Kern",
+    "zip": "93301"
   },
   {
     "id": 2,
@@ -31,7 +34,10 @@
       "body": "The upholstery attachment picked up water well. A dried coffee spot needed two passes."
     },
     "keywords": "carpet cleaner rug extractor upholstery",
-    "city": "Los Angeles"
+    "city": "Los Angeles",
+    "state": "CA",
+    "county": "Los Angeles",
+    "zip": "90026"
   },
   {
     "id": 3,
@@ -46,7 +52,10 @@
       "body": "Both batteries held a charge and the bits were sorted in the case. The drill drove deck screws without stalling."
     },
     "keywords": "drill drills cordless driver bits",
-    "city": "Bakersfield"
+    "city": "Bakersfield",
+    "state": "CA",
+    "county": "Kern",
+    "zip": "93301"
   },
   {
     "id": 4,
@@ -61,7 +70,10 @@
       "body": "Both tables locked firmly in place, and the tops wiped clean after lunch."
     },
     "keywords": "folding tables event furniture",
-    "city": "Bakersfield"
+    "city": "Bakersfield",
+    "state": "CA",
+    "county": "Kern",
+    "zip": "93311"
   },
   {
     "id": 5,
@@ -76,7 +88,10 @@
       "body": "The wheels rolled smoothly on the sidewalk. We used both straps to keep a bookcase steady."
     },
     "keywords": "hand truck moving boxes trolley",
-    "city": "Bakersfield"
+    "city": "Bakersfield",
+    "state": "CA",
+    "county": "Kern",
+    "zip": "93308"
   },
   {
     "id": 6,
@@ -91,7 +106,10 @@
       "body": "The poles and stakes were all there. The rainfly held up during a short overnight shower."
     },
     "keywords": "camping tent shelter outdoor",
-    "city": "Los Angeles"
+    "city": "Los Angeles",
+    "state": "CA",
+    "county": "Los Angeles",
+    "zip": "90027"
   },
   {
     "id": 7,
@@ -106,7 +124,10 @@
       "body": "The mower started immediately and one charge covered a small yard. The catch bag was easy to empty."
     },
     "keywords": "lawn mower garden grass yard",
-    "city": "Bakersfield"
+    "city": "Bakersfield",
+    "state": "CA",
+    "county": "Kern",
+    "zip": "93312"
   },
   {
     "id": 8,
@@ -121,7 +142,10 @@
       "body": "Bluetooth paired quickly and the microphone was clear indoors. We kept it plugged in for a longer party."
     },
     "keywords": "speaker bluetooth sound audio party microphone",
-    "city": "Bakersfield"
+    "city": "Bakersfield",
+    "state": "CA",
+    "county": "Kern",
+    "zip": "93301"
   },
   {
     "id": 9,
@@ -136,7 +160,10 @@
       "body": "The blade cut cleanly through plywood and the spare battery lasted through the last few cuts."
     },
     "keywords": "circular saw power tools woodworking",
-    "city": "Los Angeles"
+    "city": "Los Angeles",
+    "state": "CA",
+    "county": "Los Angeles",
+    "zip": "90042"
   },
   {
     "id": 10,
@@ -151,7 +178,10 @@
       "body": "The rung locks were easy to check. The ladder felt steady on level concrete."
     },
     "keywords": "ladder extension telescoping aluminum",
-    "city": "Bakersfield"
+    "city": "Bakersfield",
+    "state": "CA",
+    "county": "Kern",
+    "zip": "93312"
   },
   {
     "id": 11,
@@ -166,7 +196,10 @@
       "body": "The sanding pad held its discs securely and the dust bag caught most of the debris."
     },
     "keywords": "sander sanding woodworking",
-    "city": "Los Angeles"
+    "city": "Los Angeles",
+    "state": "CA",
+    "county": "Los Angeles",
+    "zip": "90005"
   },
   {
     "id": 12,
@@ -182,7 +215,10 @@
     },
     "keywords": "chair chairs outdoor seat seating camping",
     "stock": 3,
-    "city": "Bakersfield"
+    "city": "Bakersfield",
+    "state": "CA",
+    "county": "Kern",
+    "zip": "93311"
   },
   {
     "id": 13,
@@ -198,7 +234,10 @@
     },
     "keywords": "chair chairs seats seating event furniture",
     "stock": 2,
-    "city": "Bakersfield"
+    "city": "Bakersfield",
+    "state": "CA",
+    "county": "Kern",
+    "zip": "93301"
   },
   {
     "id": 14,
@@ -213,7 +252,10 @@
       "body": "The legs locked securely and the top had room for trays and drinks. Two people made carrying it easier."
     },
     "keywords": "folding tables banquet furniture",
-    "city": "Bakersfield"
+    "city": "Bakersfield",
+    "state": "CA",
+    "county": "Kern",
+    "zip": "93311"
   },
   {
     "id": 15,
@@ -228,7 +270,10 @@
       "body": "The hardware was packed by step and the flowers held their shape after transport."
     },
     "keywords": "wedding ceremony flowers arch décor",
-    "city": "Los Angeles"
+    "city": "Los Angeles",
+    "state": "CA",
+    "county": "Los Angeles",
+    "zip": "90012"
   },
   {
     "id": 16,
@@ -243,7 +288,10 @@
       "body": "The clamps held the drape flat. We added our own weights for extra stability."
     },
     "keywords": "photo booth curtain stand backdrop",
-    "city": "Bakersfield"
+    "city": "Bakersfield",
+    "state": "CA",
+    "county": "Kern",
+    "zip": "93308"
   },
   {
     "id": 17,
@@ -259,7 +307,10 @@
     },
     "keywords": "tablecloth tablecloths linens runners décor",
     "stock": 2,
-    "city": "Los Angeles"
+    "city": "Los Angeles",
+    "state": "CA",
+    "county": "Los Angeles",
+    "zip": "90016"
   },
   {
     "id": 18,
@@ -275,7 +326,10 @@
     },
     "keywords": "lanterns centerpieces candles decor decorations",
     "stock": 2,
-    "city": "Bakersfield"
+    "city": "Bakersfield",
+    "state": "CA",
+    "county": "Kern",
+    "zip": "93311"
   },
   {
     "id": 19,
@@ -291,7 +345,10 @@
     },
     "keywords": "lights lighting bulbs patio café cafe string festoon",
     "stock": 3,
-    "city": "Bakersfield"
+    "city": "Bakersfield",
+    "state": "CA",
+    "county": "Kern",
+    "zip": "93311"
   },
   {
     "id": 20,
@@ -306,6 +363,9 @@
       "body": "The HDMI connection worked on the first try. The picture was sharp once the room was dark."
     },
     "keywords": "projector movie cinema video lighting",
-    "city": "Los Angeles"
+    "city": "Los Angeles",
+    "state": "CA",
+    "county": "Los Angeles",
+    "zip": "90026"
   }
 ]
