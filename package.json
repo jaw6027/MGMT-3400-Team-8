@@ -9,13 +9,15 @@
     "test": "node --test",
     "test:browser": "node scripts/browser-check.mjs && node scripts/owner-browser-check.mjs && node scripts/rental-browser-check.mjs && node scripts/commerce-browser-check.mjs && node scripts/operations-browser-check.mjs && node scripts/launch-browser-check.mjs",
     "demo:prepare": "node scripts/prepare-demo.mjs",
-    "demo": "node scripts/prepare-demo.mjs --serve"
+    "demo": "node scripts/prepare-demo.mjs --serve",
+    "test:map": "node --test test/distance-search.test.js && node scripts/map-browser-check.mjs"
   },
   "engines": {
     "node": ">=24"
   },
   "dependencies": {
-    "express": "^5.1.0"
+    "express": "^5.1.0",
+    "leaflet": "^1.9.4"
   },
   "devDependencies": {
     "@playwright/test": "^1.56.0"

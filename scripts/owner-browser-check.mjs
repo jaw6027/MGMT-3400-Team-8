@@ -141,7 +141,7 @@ try {
   await page
     .getByRole("textbox", { name: "Search equipment" })
     .fill("Pilot project");
-  await page.getByRole("textbox", { name: "Neighborhood / ZIP" }).fill("North");
+  await page.getByLabel("Neighborhood / ZIP", { exact: true }).fill("North");
   await page.getByRole("button", { name: "Search →", exact: true }).click();
   await page.getByText("1 item to explore", { exact: true }).waitFor();
   await page.getByLabel("Max $ / day").fill("20");
@@ -165,7 +165,7 @@ try {
   );
   assert.equal(
     await page
-      .getByRole("textbox", { name: "Neighborhood / ZIP" })
+      .getByLabel("Neighborhood / ZIP", { exact: true })
       .inputValue(),
     "North",
   );

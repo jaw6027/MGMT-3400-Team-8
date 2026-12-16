@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./demo.css">
   <script type="module" src="./app.js"></script>
-</head>
+<link rel="stylesheet" href="./vendor/leaflet.css"><link rel="stylesheet" href="./map.css"><script src="./vendor/leaflet.js"></script></head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
   <header>
@@ -55,12 +55,13 @@
         </div>
         <div class="categories" id="categories" aria-label="Equipment categories"></div>
         <div class="filters">
-          <label>Sort by<select name="sort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option></select></label>
+          <label class="radius-label">Distance<select name="radius" aria-label="Distance"><option value="">Any distance</option><option value="5">Within 5 miles</option><option value="10">Within 10 miles</option><option value="25">Within 25 miles</option><option value="50">Within 50 miles</option><option value="100">Within 100 miles</option></select></label><label>Sort by<select name="sort"><option value="nearest">Nearest first</option><option value="newest" selected>Newest first</option><option value="oldest">Oldest first</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option></select></label>
           <label>Max $ / day<input type="number" name="max" min="0" step="0.01" placeholder="Any price"></label>
           <button class="outline" type="submit">Apply filters</button>
           <button class="text" type="reset">Reset</button>
         </div>
       </form>
+      <p class="geo-help">Choose a city and state or ZIP plus a radius to find nearby equipment. Distances use approximate pickup areas.</p><section id="equipment-map" aria-label="Equipment map"></section>
       <div class="results-heading"><h3>Explore equipment</h3><span id="result-count" role="status"></span></div>
       <p id="catalog-feedback" class="marketplace-feedback" role="status"></p>
       <p id="location-feedback" class="marketplace-feedback" role="status"></p>

@@ -42,6 +42,16 @@ npm start
 
 Open `http://127.0.0.1:3000`. The standard server uses `data/marketplace.sqlite` and listens on all interfaces. `DATABASE_PATH` and `PORT` override those defaults. Use the presentation command for supervised demos so you start with independent data.
 
+## Map and distance search
+
+Enter a city and state or five-digit ZIP in the location field, then choose **Within 5, 10, 25, 50, or 100 miles**. Results show estimated miles and support **Nearest first** sorting. Existing equipment, price, category, and date filters still apply. Choose **Show map** to explore the matching pickup areas and open equipment from a marker. Multiple items in the same area share a marker. This is available in the server app, `docs/` demo, and generated standalone HTML.
+
+Owners can add **Pickup ZIP for map (optional)** when creating or editing a listing. Existing listings remain intact; recognized city/ZIP areas can be located, and sample listings are migrated to their catalog ZIPs. Other listings still appear in ordinary browsing but are excluded from radius results until the owner supplies a location. Exact street addresses are not needed for the map. Location-directory centers and distances are approximate; the app does not estimate driving routes.
+
+Base tiles use OpenStreetMap and require internet; they load only when the map is opened. The location directory, distance calculation, and map library are local, so filtering and markers work when base tiles are unavailable. See [location sources and attribution](docs/location-data.md).
+
+Run `npm run test:map` for the dedicated distance and map checks. It exercises the full app, static demo and standalone file, including mobile layout. Repeatable map browser checks substitute local test tiles for the external provider.
+
 ## Working features
 
 - Equipment search by name/description, category, neighborhood or ZIP text, daily budget, and rental dates.

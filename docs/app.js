@@ -1,3 +1,5 @@
+import { distanceOrigin, locateListing, milesBetween, distanceLabel } from "./geo.js";
+import { rentalMap } from "./rental-map.js";
 import { demoProtectionFee, demoCheckoutPolicy, checkoutPricing } from "./pricing.js";
 import { createLocationSearch, locationText } from "./location-search.js";
 import { readDemoState, writeDemoState, makeDemoRequest, rentalKey } from "./rental-state.js";
@@ -46,6 +48,7 @@ let listings = [];
 let locationSearch;
 let selectedCategory = "";
 let listingDialogHash = "";
+const mapView = rentalMap($("#equipment-map"), id => { location.hash = "listing/" + id; });
 
 function listingImage(item) {
   return bundle?.images[item.image] ?? `./images/${item.image}`;
@@ -89,7 +92,7 @@ function listingCard(item, reviews) {
       <span class="art-label">${escape(item.category)}</span><span class="sample">SAMPLE LISTING</span>
     </div>
     <div class="item-info">
-      <div class="location">⌖ ${escape(locationLabel(item))}</div><h3>${escape(item.title)}</h3>${ratingMarkup(listingReviews(item, reviews))}
+      <div class="location">⌖ ${escape(locationLabel(item))}</div><h3>${escape(item.title)}</h3>${item.distance_miles != null ? `<span class="distance-badge">${distanceLabel(item.distance_miles)}</span>` : ""}${ratingMarkup(listingReviews(item, reviews))}
       <div class="card-bottom"><span><strong>${price(item.price)}</strong><small> / day</small></span><span class="round-arrow" aria-hidden="true">→</span></div>
     </div>
   </a><button class="outline card-cart" type="button" data-add="${item.id}" aria-label="Add ${escape(item.title)} to cart">Add to cart</button></article>`;
@@ -99,7 +102,19 @@ function renderCatalog() {
   const terms = locationText(fields.q.value).split(" ").filter(Boolean);
   const location = fields.location.value.trim();
   const matches = location ? locationSearch.find(location) : [];
-  const nearby = location ? listings.filter((item) => matches.some((match) => locationSearch.matches(item, match))) : listings;
+  let origin = null;
+  if (fields.radius.value || fields.sort.value === "nearest") {
+    try {
+      if (!fields.radius.value) throw new Error("Choose a distance for nearest-first sorting.");
+      origin = distanceOrigin(locationSearch, location);
+    } catch (error) {
+      $("#search-error").textContent = error.message;
+      catalog.innerHTML = ""; $("#result-count").textContent = ""; mapView.update([]); return;
+    }
+  }
+  const located = listings.map(item => ({ ...item, distance_miles: origin && item.location ? milesBetween(origin, item.location) : null }));
+  const nearby = origin ? located.filter(item => item.distance_miles !== null && item.distance_miles <= Number(fields.radius.value))
+    : location ? located.filter((item) => matches.some((match) => locationSearch.matches(item, match))) : located;
   const placeNames = [...new Set(matches.map(locationSearch.label))];
   $("#location-feedback").textContent = matches.length
     ? placeNames.length === 1 ? `Location found: ${placeNames[0]}` :
@@ -119,12 +134,14 @@ function renderCatalog() {
   });
   const sort = fields.sort.value;
   results.sort((a, b) => {
+    if (sort === "nearest") return a.distance_miles - b.distance_miles || b.id - a.id;
     if (sort === "oldest") return a.id - b.id;
     if (sort === "price_asc") return a.price - b.price || b.id - a.id;
     if (sort === "price_desc") return b.price - a.price || b.id - a.id;
     return b.id - a.id;
   });
   $("#result-count").textContent = `${results.length} ${results.length === 1 ? "item" : "items"} to explore`;
+  mapView.update(results, origin);
   const reviews = localReviews();
   if (results.length) {
     catalog.innerHTML = results.map((item) => listingCard(item, reviews)).join("");
@@ -734,6 +751,7 @@ async function initialize() {
       : await Promise.all([loadDemoJson("./catalog.json"), loadDemoJson("./us-locations.json")]);
     listings = inventory;
     locationSearch = createLocationSearch(directory, listings);
+    listings = listings.map(item => ({ ...item, location: locateListing(locationSearch, item) }));
     const chips = [["", ""], ...categories];
     $("#categories").innerHTML = chips.map(([category, icon]) =>
       `<button type="button" class="chip" data-category="${escape(category)}">${icon ? `${icon} ` : ""}${escape(category || "All equipment")}</button>`
@@ -747,6 +765,11 @@ async function initialize() {
         if (label) option.label = label;
         return option;
       }));
+      renderCatalog();
+    });
+    fields.radius.addEventListener("change", () => {
+      if (fields.radius.value) fields.sort.value = "nearest";
+      else if (fields.sort.value === "nearest") fields.sort.value = "newest";
       renderCatalog();
     });
     fields.sort.addEventListener("change", renderCatalog);
@@ -777,7 +800,7 @@ async function initialize() {
     });
     $("#catalog-form").addEventListener("reset", (event) => {
       event.preventDefault();
-      for (const name of ["q", "max", "location", "project"]) fields[name].value = "";
+      for (const name of ["q", "max", "location", "project", "radius"]) fields[name].value = "";
       fields.sort.value = "newest";
       $("#project-tip").textContent = "Choose a project to narrow the catalog.";
       selectCategory("");

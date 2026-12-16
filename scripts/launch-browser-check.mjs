@@ -184,7 +184,7 @@ try {
   await register(shop, renter);
   const search = shop.getByRole("textbox", { name: "Search equipment" });
   await search.fill("Launch audit");
-  await shop.getByRole("textbox", { name: "Neighborhood / ZIP" }).fill("North");
+  await shop.getByLabel("Neighborhood / ZIP", { exact: true }).fill("North");
   await shop.locator("#filters").getByLabel("Max $ / day").fill("30");
   await shop
     .locator("#filters")

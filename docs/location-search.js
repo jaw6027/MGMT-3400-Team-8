@@ -24,16 +24,17 @@ export function createLocationSearch(directory, listings) {
     stateNames.set(locationText(name), entry);
     stateNames.set(locationText(state), entry);
   }
-  for (const [name, state, county] of directory.places) {
-    index(cities, locationText(name), { type: "city", name, state, city: name });
+  for (const [name, state, county, latitude, longitude] of directory.places) {
+    index(cities, locationText(name), { type: "city", name, state, city: name, latitude, longitude });
     index(counties, countyText(county), { type: "county", name: county, state });
   }
-  for (const [zip, placeId] of directory.zips) {
+  for (const [zip, placeId, latitude, longitude] of directory.zips) {
     const [name, state] = directory.places[placeId];
-    index(zips, zip, { type: "zip", name, state, zip });
+    index(zips, zip, { type: "zip", name, state, city: name, zip, latitude, longitude });
   }
   for (const item of listings) {
-    const entry = { type: "neighborhood", name: item.area, state: item.state, city: item.city };
+    const center = [...(zips.get(item.zip)?.values() ?? [])][0];
+    const entry = { type: "neighborhood", name: item.area, state: item.state, city: item.city, latitude: center?.latitude, longitude: center?.longitude };
     index(neighborhoods, locationText(item.area), entry);
     index(neighborhoods, locationText(`${item.area} ${item.city}`), entry);
   }

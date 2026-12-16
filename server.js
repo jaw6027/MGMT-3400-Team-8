@@ -1,3 +1,6 @@
+import locationDirectory from "./docs/us-locations.json" with { type: "json" };
+import { createLocationSearch } from "./docs/location-search.js";
+import { distanceOrigin, locateListing, milesBetween } from "./docs/geo.js";
 import { createIntelligence, equipment } from "./intelligence.js";
 import { stripeSandbox } from "./payments.js";
 import express from "express";
@@ -25,6 +28,7 @@ export const categories = [
   "Outdoor adventure",
   ...new Set(demoCatalog.map((item) => item.category)),
 ];
+const locationSearch = createLocationSearch(locationDirectory, demoCatalog);
 const demoEmails = ["owner@example.com", "renter@example.com"];
 const isDemoEmail = (email) => demoEmails.includes(email);
 const hash = (value) => createHash("sha256").update(value).digest("hex");
@@ -106,6 +110,8 @@ function listingFields(b) {
   validatePhoto(photo);
   if (b.paused !== undefined && typeof b.paused !== "boolean")
     fail("Invalid listing availability.");
+  const pickupZip = b.pickup_zip ?? "";
+  if (typeof pickupZip !== "string" || (pickupZip && (!/^\d{5}$/.test(pickupZip) || !locationSearch.find(pickupZip).length))) fail("Enter a recognized five-digit pickup ZIP code, or leave it blank.");
   return [
     title,
     category,
@@ -118,6 +124,7 @@ function listingFields(b) {
     b.paused ? 1 : 0,
     b.care_notes ? text(b.care_notes, "Equipment care notes", 1000) : "",
     ...deliveryFields(b, fail, text),
+    pickupZip,
   ];
 }
 function unavailable(listing, start, end) {
@@ -197,6 +204,7 @@ export function createApp(
       .map((c) => c.name),
   );
   for (const [name, type] of [
+    ["pickup_zip", "TEXT NOT NULL DEFAULT ''"],
     ["photo", "TEXT NOT NULL DEFAULT ''"],
     ["available_from", "TEXT NOT NULL DEFAULT ''"],
     ["available_until", "TEXT NOT NULL DEFAULT ''"],
@@ -250,6 +258,13 @@ export function createApp(
         : "";
       const area = item.area.includes(item.city) ? item.area : `${item.area}, ${item.city}`;
       add.run(item.title, item.category, area, item.price, item.description, photo);
+    }
+  }
+  if (!columns.has("pickup_zip")) {
+    const locateDemo = db.prepare("UPDATE listings SET pickup_zip=? WHERE demo=1 AND title=? AND area=? AND pickup_zip=''");
+    for (const item of demoCatalog) {
+      const area = item.area.includes(item.city) ? item.area : `${item.area}, ${item.city}`;
+      locateDemo.run(item.zip, item.title, area);
     }
   }
   const demoAvailable = seedDemo && countDemoAccounts() === demoEmails.length;
@@ -440,13 +455,20 @@ export function createApp(
       start = "",
       end = "",
       sort = "newest",
+      near = "",
+      radius = "",
     } = req.query;
     if (
-      [q, category, area, max, start, end, sort].some(
+      [q, category, area, max, start, end, sort, near, radius].some(
         (x) => typeof x !== "string",
       )
     )
       fail("Invalid search.");
+    let origin = null;
+    if (near || radius || sort === "nearest") {
+      if (!near.trim() || ![5, 10, 25, 50, 100].includes(Number(radius))) fail("Choose a city or ZIP and a distance of 5, 10, 25, 50, or 100 miles.");
+      try { origin = distanceOrigin(locationSearch, near); } catch (error) { fail(error.message); }
+    }
     let sql =
         listingSelect +
         " WHERE l.archived=0 AND l.paused=0 AND (l.available_until='' OR l.available_until>=date('now')) AND (l.title LIKE ? OR l.description LIKE ? OR l.category LIKE ?) AND l.area LIKE ?",
@@ -471,6 +493,7 @@ export function createApp(
       args.push(end, start);
     }
     const orders = {
+      nearest: "l.id DESC",
       newest: "l.id DESC",
       oldest: "l.id ASC",
       price_asc: "l.price ASC,l.id DESC",
@@ -479,7 +502,13 @@ export function createApp(
     if (!Object.hasOwn(orders, sort)) fail("Choose a valid sort order.");
     intelligence.search(req.user?.id, category);
     const listings = db.prepare(sql + " ORDER BY " + orders[sort]).all(...args);
-    res.json(listings.map((item) => ({ ...item, sampleReview: sampleReview(item) })));
+    let results = listings.map(item => {
+      const location = locateListing(locationSearch, item);
+      return { ...item, location, distance_miles: origin && location ? milesBetween(origin, location) : null, sampleReview: sampleReview(item) };
+    });
+    if (origin) results = results.filter(item => item.distance_miles !== null && item.distance_miles <= Number(radius));
+    if (sort === "nearest") results.sort((a,b) => a.distance_miles - b.distance_miles || b.id - a.id);
+    res.json(results);
   });
   app.get("/api/listings/:id", (req, res) => {
     const item = db
@@ -495,6 +524,7 @@ export function createApp(
     intelligence.view(req.user?.id, item);
     res.json({
       ...item,
+      location: locateListing(locationSearch, item),
       reserved,
       equipmentReviews: trust.equipmentReviews(item.id),
       reviewableRental: trust.reviewableRental(item.id, req.user?.id),
@@ -529,7 +559,7 @@ export function createApp(
     const values = listingFields(req.body);
     const result = db
       .prepare(
-        "INSERT INTO listings(owner_id,title,category,area,price,description,photo,available_from,available_until,paused,care_notes,delivery_enabled,delivery_fee,delivery_areas,delivery_policy,demo) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO listings(owner_id,title,category,area,price,description,photo,available_from,available_until,paused,care_notes,delivery_enabled,delivery_fee,delivery_areas,delivery_policy,pickup_zip,demo) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
       )
       .run(req.user.id, ...values, Number(isDemoEmail(req.user.email)));
     res
@@ -576,7 +606,7 @@ export function createApp(
     db.exec("BEGIN IMMEDIATE");
     try {
       db.prepare(
-        "UPDATE listings SET title=?,category=?,area=?,price=?,description=?,photo=?,available_from=?,available_until=?,paused=?,care_notes=?,delivery_enabled=?,delivery_fee=?,delivery_areas=?,delivery_policy=? WHERE id=?",
+        "UPDATE listings SET title=?,category=?,area=?,price=?,description=?,photo=?,available_from=?,available_until=?,paused=?,care_notes=?,delivery_enabled=?,delivery_fee=?,delivery_areas=?,delivery_policy=?,pickup_zip=? WHERE id=?",
       ).run(...values, item.id);
       db.prepare(
         "UPDATE bookings SET status='declined' WHERE listing_id=? AND status='pending' AND ((?<>'' AND start<?) OR (?<>'' AND end>?))",
@@ -956,6 +986,9 @@ export function createApp(
     if (!/^\d+$/.test(req.params.id)) return next();
     res.sendFile("index.html", { root: publicDir });
   });
+  for (const file of ["geo.js", "location-search.js", "rental-map.js", "map.css", "us-locations.json", "vendor/leaflet.js", "vendor/leaflet.css"]) {
+    app.get("/" + file, (req, res) => res.sendFile(file, { root: fileURLToPath(new URL("./docs", import.meta.url)) }));
+  }
   app.use(express.static(publicDir));
   app.use("/api", (req, res) =>
     res.status(404).json({ error: "Endpoint not found." }),

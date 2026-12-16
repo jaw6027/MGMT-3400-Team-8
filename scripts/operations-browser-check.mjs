@@ -88,7 +88,7 @@ try {
   await renter
     .getByRole("button", { name: "Record equipment interest" })
     .click();
-  await expect(renter.getByRole("status")).toHaveText(
+  await expect(renter.locator("#toast")).toHaveText(
     "Equipment interest recorded.",
   );
   await owner.goto(base + "/#demand");

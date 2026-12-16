@@ -1,3 +1,7 @@
+import { createLocationSearch } from "./location-search.js";
+import { distanceOrigin, distanceLabel } from "./geo.js";
+import { rentalMap } from "./rental-map.js";
+let locationSearch, catalogMap;
 import {
   analyzer,
   demandPage,
@@ -264,15 +268,22 @@ function equipmentReviewPanel(item) {
 }
 
 function card(item) {
-  return `<button class="item-card" data-item="${item.id}"><div class="item-art art-${categories.indexOf(item.category)}"><img class="equipment-photo" src="${escape(artwork(item))}" alt="${escape(item.title)}" loading="lazy"><span class="art-label">${escape(item.category)}</span>${item.demo || !item.photo ? `<span class="sample">${item.demo ? "SAMPLE LISTING" : "CATEGORY"}${!item.photo ? " · ILLUSTRATION" : ""}</span>` : ""}${item.paused ? '<span class="sample">PAUSED</span>' : ""}</div><div class="item-info"><div class="location">⌖ ${escape(item.area)}</div><h3>${escape(item.title)}</h3>${equipmentRating(item, true)}<div class="card-bottom"><span><strong>${money(item.price)}</strong><small> / day</small></span><span class="round-arrow">→</span></div></div></button>`;
+  return `<button class="item-card" data-item="${item.id}"><div class="item-art art-${categories.indexOf(item.category)}"><img class="equipment-photo" src="${escape(artwork(item))}" alt="${escape(item.title)}" loading="lazy"><span class="art-label">${escape(item.category)}</span>${item.demo || !item.photo ? `<span class="sample">${item.demo ? "SAMPLE LISTING" : "CATEGORY"}${!item.photo ? " · ILLUSTRATION" : ""}</span>` : ""}${item.paused ? '<span class="sample">PAUSED</span>' : ""}</div><div class="item-info"><div class="location">⌖ ${escape(item.area)}</div><h3>${escape(item.title)}</h3>${item.distance_miles != null ? `<span class="distance-badge">${distanceLabel(item.distance_miles)}</span>` : ""}${equipmentRating(item, true)}<div class="card-bottom"><span><strong>${money(item.price)}</strong><small> / day</small></span><span class="round-arrow">→</span></div></div></button>`;
 }
 async function browse() {
+  catalogMap?.destroy();
   $("#main").innerHTML =
-    `<section class="hero"><div><div class="eyebrow"><span class="tiny-dot"></span> EQUIPMENT RENTAL MARKETPLACE</div><h1>Rent equipment<br><em>from neighbors.</em></h1><p>Find the tools you need, request your dates, and arrange pickup or delivery. Own gear you rarely use? List it and set your daily price.</p><div class="hero-actions"><a class="dark button" href="#equipment">Browse equipment <span>→</span></a><button type="button" class="outline" id="hero-list">List equipment</button></div></div><div class="hero-art"><span class="orbit orbit-one"></span><span class="orbit orbit-two"></span><div class="floating-note note-top">A weekend project?<br><strong>We’ve got the gear.</strong></div><img class="hero-equipment" src="/images/2.svg" alt="Illustration of a cordless drill"><div class="floating-note note-bottom"><span class="green-circle">→</span><div>Good gear. Better neighbors.<br><strong>Your next idea starts here.</strong></div></div><span class="hero-stamp">BORROW LOCAL<br>DO SOMETHING GREAT</span></div></section><section class="catalog" id="equipment"><div class="section-heading"><div class="eyebrow">LESS CLUTTER. MORE POSSIBILITY.</div><h2>What’s on your to-do list?</h2><p>Find the right equipment for a day, a weekend, or your next big idea.</p></div><section class="project-finder"><div><h3>Find equipment for a project</h3><p id="project-tip" aria-live="polite">Choose a project to narrow the catalog.</p></div><div><label for="project-select">Project</label><select id="project-select"><option value="">All projects</option>${projects.map(([name], index) => `<option value="${index}">${name}</option>`).join("")}</select></div></section><form id="search-form" class="search"><label class="search-query">Search equipment<input name="q" placeholder="Pressure washer, drill, party tables…"></label><label>Neighborhood / ZIP<input name="area" placeholder="Any area"></label><button class="dark" type="submit">Search →</button></form><div class="categories"><button class="chip active" data-category="">All equipment</button>${categories.map((c) => `<button class="chip" data-category="${escape(c)}">${icons[c]} ${escape(c)}</button>`).join("")}</div><form id="filters" class="filters"><label>Sort by<select name="sort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option></select></label><label>Max $ / day<input type="number" name="max" min="0" placeholder="Any price"></label><label>Pickup date<input name="start" type="date" min="${today()}"></label><label>Return date<input name="end" type="date" min="${today()}"></label><button class="outline" type="submit">Apply filters</button><button class="text" type="reset">Reset</button></form><div class="results-heading"><h3>Explore equipment</h3><span id="result-count"></span></div><p id="search-error" class="form-error" role="alert"></p><div class="grid" id="results" aria-live="polite">Loading equipment…</div></section><section class="share-banner"><span class="share-icon">→</span><div><div class="eyebrow">THAT TOOL SITTING IN YOUR GARAGE?</div><h2>Let it get back to work.</h2><p>List your equipment and connect with people who need it.</p></div><button class="dark" id="share-button">List your first item →</button></section>`;
+    `<section class="hero"><div><div class="eyebrow"><span class="tiny-dot"></span> EQUIPMENT RENTAL MARKETPLACE</div><h1>Rent equipment<br><em>from neighbors.</em></h1><p>Find the tools you need, request your dates, and arrange pickup or delivery. Own gear you rarely use? List it and set your daily price.</p><div class="hero-actions"><a class="dark button" href="#equipment">Browse equipment <span>→</span></a><button type="button" class="outline" id="hero-list">List equipment</button></div></div><div class="hero-art"><span class="orbit orbit-one"></span><span class="orbit orbit-two"></span><div class="floating-note note-top">A weekend project?<br><strong>We’ve got the gear.</strong></div><img class="hero-equipment" src="/images/2.svg" alt="Illustration of a cordless drill"><div class="floating-note note-bottom"><span class="green-circle">→</span><div>Good gear. Better neighbors.<br><strong>Your next idea starts here.</strong></div></div><span class="hero-stamp">BORROW LOCAL<br>DO SOMETHING GREAT</span></div></section><section class="catalog" id="equipment"><div class="section-heading"><div class="eyebrow">LESS CLUTTER. MORE POSSIBILITY.</div><h2>What’s on your to-do list?</h2><p>Find the right equipment for a day, a weekend, or your next big idea.</p></div><section class="project-finder"><div><h3>Find equipment for a project</h3><p id="project-tip" aria-live="polite">Choose a project to narrow the catalog.</p></div><div><label for="project-select">Project</label><select id="project-select"><option value="">All projects</option>${projects.map(([name], index) => `<option value="${index}">${name}</option>`).join("")}</select></div></section><form id="search-form" class="search"><label class="search-query">Search equipment<input name="q" placeholder="Pressure washer, drill, party tables…"></label><label>Neighborhood / ZIP<input name="area" placeholder="City, state or ZIP" list="pickup-locations" autocomplete="off"></label><datalist id="pickup-locations"></datalist><button class="dark" type="submit">Search →</button></form><div class="categories"><button class="chip active" data-category="">All equipment</button>${categories.map((c) => `<button class="chip" data-category="${escape(c)}">${icons[c]} ${escape(c)}</button>`).join("")}</div><form id="filters" class="filters"><label class="radius-label">Distance<select name="radius" aria-label="Distance"><option value="">Any distance</option><option value="5">Within 5 miles</option><option value="10">Within 10 miles</option><option value="25">Within 25 miles</option><option value="50">Within 50 miles</option><option value="100">Within 100 miles</option></select></label><label>Sort by<select name="sort"><option value="newest">Newest first</option><option value="nearest">Nearest first</option><option value="oldest">Oldest first</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option></select></label><label>Max $ / day<input type="number" name="max" min="0" placeholder="Any price"></label><label>Pickup date<input name="start" type="date" min="${today()}"></label><label>Return date<input name="end" type="date" min="${today()}"></label><button class="outline" type="submit">Apply filters</button><button class="text" type="reset">Reset</button></form><p class="geo-help">For distance search, enter a city and state or ZIP, then choose a radius. Items without a known pickup area are excluded.</p><section id="equipment-map" aria-label="Equipment map"></section><div class="results-heading"><h3>Explore equipment</h3><span id="result-count"></span></div><p id="search-error" class="form-error" role="alert"></p><div class="grid" id="results" aria-live="polite">Loading equipment…</div></section><section class="share-banner"><span class="share-icon">→</span><div><div class="eyebrow">THAT TOOL SITTING IN YOUR GARAGE?</div><h2>Let it get back to work.</h2><p>List your equipment and connect with people who need it.</p></div><button class="dark" id="share-button">List your first item →</button></section>`;
   let category = "",
     searchVersion = 0;
   const searchForm = $("#search-form");
   const projectSelect = $("#project-select");
+  const mapView = catalogMap = rentalMap($("#equipment-map"), id => { detailReturn = "#browse"; location.hash = "listing/" + id; });
+  searchForm.elements.area.oninput = () => {
+    $("#pickup-locations").replaceChildren(...locationSearch.suggestions(searchForm.elements.area.value).map(({value, label}) => {
+      const option = document.createElement("option"); option.value = value; option.label = label; return option;
+    }));
+  };
   async function search() {
     const version = ++searchVersion;
     const params = new URLSearchParams({
@@ -280,10 +291,14 @@ async function browse() {
       ...Object.fromEntries(new FormData($("#filters"))),
       category,
     });
+    if (params.get("radius")) {
+      params.set("near", params.get("area")); params.delete("area");
+    }
     try {
       const data = await api("/api/listings?" + params);
       if (version !== searchVersion || !searchForm.isConnected) return;
       listings = data;
+      mapView.update(listings, params.get("radius") ? distanceOrigin(locationSearch, params.get("near")) : null);
       $("#search-error").textContent = "";
       $("#result-count").textContent =
         `${listings.length} item${listings.length === 1 ? "" : "s"} to explore`;
@@ -303,6 +318,7 @@ async function browse() {
         );
     } catch (e) {
       if (version === searchVersion && searchForm.isConnected) {
+        mapView.update([]);
         $("#search-error").textContent = e.message;
         $("#results").innerHTML = "";
         $("#result-count").textContent = "";
@@ -333,6 +349,11 @@ async function browse() {
   };
   $("#filters").onsubmit = (e) => {
     e.preventDefault();
+    search();
+  };
+  $("#filters").elements.radius.onchange = () => {
+    if ($("#filters").elements.radius.value) $("#filters").elements.sort.value = "nearest";
+    else if ($("#filters").elements.sort.value === "nearest") $("#filters").elements.sort.value = "newest";
     search();
   };
   $("#filters").elements.sort.onchange = search;
@@ -656,7 +677,7 @@ function listItem(item = null) {
   item = editing ? item : {};
   open(
     editing ? "MANAGE YOUR EQUIPMENT" : "SHARE WHAT YOU HAVE",
-    `<h2>${editing ? "Make your listing work for you." : "Give your gear a second job."}</h2><p>${editing ? "Update details, photos, and when neighbors can rent." : "Add an item your neighbors can request to rent."}</p><form id="listing-form"><label>Item name<input name="title" maxlength="100" value="${escape(item.title || "")}" placeholder="e.g. Electric pressure washer" required></label><div class="field-row"><div><label for="listing-category">Category</label><select name="category" id="listing-category">${categories.map((c) => `<option ${c === item.category ? "selected" : ""}>${escape(c)}</option>`).join("")}</select></div><label>Daily price ($)<input name="price" type="number" min="1" max="10000" step="0.01" value="${item.price ? item.price / 100 : ""}" required></label></div><label>Neighborhood or ZIP<input name="area" maxlength="80" value="${escape(item.area || "")}" placeholder="Use an area, not your street address" required></label><label>Description & pickup details<textarea name="description" maxlength="2000" placeholder="What’s included, condition, transport needs, and pickup instructions" required>${escape(item.description || "")}</textarea></label><label>Equipment care and safety notes (optional)<textarea name="care_notes" maxlength="1000" placeholder="Setup, safe operation, cleanup or return instructions">${escape(item.care_notes)}</textarea></label><label>Equipment photo (optional)<input id="photo-file" type="file" accept="image/jpeg,image/png,image/webp"></label><small class="fine">JPEG, PNG, or WebP, up to 2 MB. Use a photo you own. Without a photo, a category illustration is displayed.</small><img id="photo-preview" class="photo-preview" src="${escape(artwork(item))}" alt="Listing photo preview"><label class="checkbox-label"><input type="checkbox" name="remove_photo"> Use category illustration instead of uploaded photo</label><fieldset><legend>Owner delivery</legend>
+    `<h2>${editing ? "Make your listing work for you." : "Give your gear a second job."}</h2><p>${editing ? "Update details, photos, and when neighbors can rent." : "Add an item your neighbors can request to rent."}</p><form id="listing-form"><label>Item name<input name="title" maxlength="100" value="${escape(item.title || "")}" placeholder="e.g. Electric pressure washer" required></label><div class="field-row"><div><label for="listing-category">Category</label><select name="category" id="listing-category">${categories.map((c) => `<option ${c === item.category ? "selected" : ""}>${escape(c)}</option>`).join("")}</select></div><label>Daily price ($)<input name="price" type="number" min="1" max="10000" step="0.01" value="${item.price ? item.price / 100 : ""}" required></label></div><label>Neighborhood or ZIP<input name="area" maxlength="80" value="${escape(item.area || "")}" placeholder="Use an area, not your street address" required></label><label>Pickup ZIP for map (optional)<input name="pickup_zip" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" value="${escape(item.pickup_zip || "")}" placeholder="e.g. 93301"></label><small class="fine">Only the approximate ZIP area is shown on the map. Leave blank to keep the item out of distance search unless its area is recognizable.</small><label>Description & pickup details<textarea name="description" maxlength="2000" placeholder="What’s included, condition, transport needs, and pickup instructions" required>${escape(item.description || "")}</textarea></label><label>Equipment care and safety notes (optional)<textarea name="care_notes" maxlength="1000" placeholder="Setup, safe operation, cleanup or return instructions">${escape(item.care_notes)}</textarea></label><label>Equipment photo (optional)<input id="photo-file" type="file" accept="image/jpeg,image/png,image/webp"></label><small class="fine">JPEG, PNG, or WebP, up to 2 MB. Use a photo you own. Without a photo, a category illustration is displayed.</small><img id="photo-preview" class="photo-preview" src="${escape(artwork(item))}" alt="Listing photo preview"><label class="checkbox-label"><input type="checkbox" name="remove_photo"> Use category illustration instead of uploaded photo</label><fieldset><legend>Owner delivery</legend>
   <label class="checkbox-label"><input type="checkbox" name="delivery_enabled" ${item.delivery_enabled ? "checked" : ""}> Offer owner delivery</label>
   <div id="owner-delivery-fields"><label>Flat delivery fee ($)<input type="number" name="delivery_fee" min="0" max="1000" step="0.01" value="${item.delivery_enabled ? item.delivery_fee / 100 : ""}"></label>
   <label>Delivery neighborhoods or ZIP codes<input name="delivery_areas" maxlength="300" placeholder="Campus area, 12345" value="${escape(item.delivery_areas)}"></label>
@@ -1341,7 +1362,8 @@ async function initialize() {
   $("#main").innerHTML =
     '<p class="empty" role="status">Loading NeighborRent…</p>';
   try {
-    const data = await api("/api/me");
+    const [data, directory] = await Promise.all([api("/api/me"), api("/us-locations.json")]);
+    locationSearch = createLocationSearch(directory, []);
     user = data.user;
     staffRole = data.staffRole;
     isAdmin = Boolean(staffRole || data.isAdmin);
